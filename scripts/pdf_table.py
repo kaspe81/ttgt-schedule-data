@@ -9,6 +9,8 @@ from pdfplumber.utils.exceptions import PdfminerException
 from pdfminer.psparser import PSException
 from pdfminer.pdfdocument import PDFException
 
+from scripts.pdf_visibility import UnsupportedTextClipping, apply_visible_layout
+
 MONTHS = 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split()
 WEEKDAYS = 'понедельник вторник среда четверг пятница суббота воскресенье'.split()
 COLUMN_NAMES = ('группа', 'пара', 'предметпорасписанию', 'изменения')
@@ -105,7 +107,9 @@ def parse_pdf(content):
             rows = []
             document_date = week = previous_group = columns = None
             footer_found = False
+            clipped_tail_group = None
             for page in pdf.pages:
+                apply_visible_layout(page)
                 if not page.chars:
                     raise InvalidDocument('missing_text_layer')
                 tables = page.find_tables()
@@ -133,10 +137,17 @@ def parse_pdf(content):
                 if columns is not None and any(abs(a - b) > 4 for a, b in zip(columns, centers)):
                     raise InvalidDocument('inconsistent_page_columns')
                 columns = centers
+                group_right = min(box[0] for box in col_objects[1].cells if box)
                 footer_found = bool(re.search(r'\bдиспетчер\b', (page.extract_text() or '').casefold()))
                 tail_group = None
+                needs_next_page_confirmation = False
                 if page.page_number < len(pdf.pages) and table.bbox[3] < page.height:
-                    tail = tidy(page.crop((table.bbox[0], table.bbox[3], columns[1], page.height)).extract_text())
+                    tail_box = (table.bbox[0], table.bbox[3], group_right, page.height)
+                    tail = tidy(page.crop(tail_box).extract_text())
+                    if not tail and not table.rows[-1].cells[0]:
+                        raw = pdfplumber.page.Page(pdf, page.page_obj, page.page_number, page.initial_doctop)
+                        tail = tidy(raw.crop(tail_box).extract_text())
+                        needs_next_page_confirmation = True
                     if GROUP.fullmatch(tail.translate(DASHES)):
                         tail_group = re.sub(r'\s+', '', tail.translate(DASHES))
                 group_spans = [
@@ -144,6 +155,14 @@ def parse_pdf(content):
                 ]
                 last_group_bottom = max((box[3] for box in group_spans), default=0)
                 first_group_top = min((box[1] for box in group_spans), default=page.height)
+                if clipped_tail_group:
+                    if first_group_top <= table.bbox[1]:
+                        raise InvalidDocument('unconfirmed_clipped_group')
+                    leading = page.crop((table.bbox[0], table.bbox[1], group_right, first_group_top))
+                    label = re.sub(r'\s+', '', tidy(leading.extract_text()).translate(DASHES))
+                    if label != clipped_tail_group:
+                        raise InvalidDocument('unconfirmed_clipped_group')
+                clipped_tail_group = tail_group if needs_next_page_confirmation else None
                 pending_group = False
                 found_header = False
                 page_count = 0
@@ -183,6 +202,10 @@ def parse_pdf(content):
             if not footer_found:
                 raise InvalidDocument('missing_closing_footer')
             return Document(document_date, week, rows)
+    except UnsupportedTextClipping as exc:
+        error = InvalidDocument(str(exc))
+        error.date = document_date
+        raise error from exc
     except InvalidDocument as exc:
         exc.date = document_date
         raise

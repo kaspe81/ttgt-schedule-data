@@ -18,7 +18,7 @@ case "$mode" in
     ;;
   save)
     cd -- "$state"
-    git add -A -- public source-state.json
+    git add -A -- public source-state.json additional-teachers.json
     if ! git diff --cached --quiet; then
       git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
         commit -m 'Update verified TTGT replacements and source status'

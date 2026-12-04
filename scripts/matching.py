@@ -1,6 +1,7 @@
 """Resolve a replacement against the baseline directory without inventing entries."""
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import lru_cache
 import re
 import unicodedata
 
@@ -17,6 +18,48 @@ def match_key(text):
 def words(text):
     normalized = unicodedata.normalize('NFKC', text).casefold().translate(HOMOGLYPHS)
     return tuple(re.findall(r'[^\W_]+', normalized))
+
+
+def abbreviation_units(text):
+    normalized = unicodedata.normalize('NFKC', text).casefold().translate(HOMOGLYPHS)
+    return tuple(re.findall(r'[^\W_]+(?:[-‐‑–][^\W_]+)?', normalized))
+
+
+def matches_abbreviation(units, target):
+    if len(target) < len(units) or len(target) > 2 * len(units):
+        return False
+    min_prefix = 2 if len(target) >= 3 else 3
+
+    def word_matches(short, full):
+        return short == full or (short.isalpha() and len(short) >= min_prefix and full.startswith(short))
+
+    @lru_cache(maxsize=None)
+    def aligned(unit_index, target_index, exact_anchor):
+        if unit_index == len(units):
+            return target_index == len(target) and exact_anchor
+        if target_index == len(target):
+            return False
+        tokens = words(units[unit_index])
+        first = target[target_index]
+        if target_index + len(tokens) <= len(target):
+            span = target[target_index:target_index + len(tokens)]
+            if all(word_matches(short, full) for short, full in zip(tokens, span, strict=True)):
+                anchor = any(short == full and len(short) >= 5 and short.isalpha()
+                             for short, full in zip(tokens, span, strict=True))
+                if aligned(unit_index + 1, target_index + len(tokens), exact_anchor or anchor):
+                    return True
+        # A printed contraction such as «пр-ва» spells both ends of a
+        # single word. A short hyphenated compound can still match two words.
+        if len(tokens) == 2:
+            left, right = tokens
+            if (2 <= len(left) <= 3 and 2 <= len(right) <= 3
+                    and left.isalpha() and right.isalpha()
+                    and len(first) > len(left) + len(right)
+                    and first.startswith(left) and first.endswith(right)):
+                return aligned(unit_index + 1, target_index + 1, exact_anchor)
+        return False
+
+    return len(units) >= 2 and aligned(0, 0, False)
 
 
 @dataclass(frozen=True)
@@ -37,14 +80,14 @@ class ReferenceMatcher:
         self._folded = defaultdict(set)
         self._folded_aliases = defaultdict(set)
         self._teacher = teacher
-        self._subject_suffixes = defaultdict(list)
+        self._subject_words = {}
         for name in sorted(self._names):
             key = match_key(name)
             self._keys[key].append(name)
             self._folded[key.translate(HOMOGLYPHS)].add(name)
             tokens = words(name) if subject else ()
             if len(tokens) > 1:
-                self._subject_suffixes[tokens[1:]].append((tokens[0], name))
+                self._subject_words[name] = tokens
         for text, targets in aliases.items():
             key = match_key(text)
             if (not key or key in self._aliases or not targets or
@@ -68,18 +111,12 @@ class ReferenceMatcher:
         for directory in (self._folded, self._folded_aliases):
             if directory.get(folded):
                 return Match(tuple(sorted(directory[folded])), 'homoglyph')
-        if self._subject_suffixes:
-            tokens = words(text)
-            # Expand one leading abbreviation only when the rest matches whole words.
-            if (len(tokens) > 1 and len(tokens[0]) >= 3 and tokens[0].isalpha()
-                    and any(len(token) >= 5 and token.isalpha() for token in tokens[1:])):
-                prefix = tokens[0]
-                names = tuple(
-                    name for first, name in self._subject_suffixes.get(tokens[1:], ())
-                    if len(first) > len(prefix) and first.startswith(prefix)
-                )
-                if names:
-                    return Match(names, 'leading_subject_abbreviation')
+        if self._subject_words:
+            units = abbreviation_units(text)
+            names = tuple(name for name, tokens in self._subject_words.items()
+                          if matches_abbreviation(units, tokens))
+            if names:
+                return Match(names, 'subject_abbreviation')
         if self._teacher and len(key) >= 7:
             # One substituted letter in a surname and identical initials.
             names = tuple(

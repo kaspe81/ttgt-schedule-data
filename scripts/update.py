@@ -5,20 +5,24 @@ import json
 from pathlib import Path
 import tempfile
 
+from scripts.additional_teachers import DIRECTORY_FORMAT, PREFIX, TeacherDirectory
 from scripts.download import SOURCE_URL, SourceError, check_pdf, fetch
 from scripts.pdf_table import InvalidDocument, parse_pdf
 from scripts.resolve import Reference, Review, data_bytes, digest, resolve
 
 FORMAT = 1
-PARSER = '1.1.0'
+PARSER = '1.3.0'
+TEACHER_FILE = 'additional-teachers.json'
 MOSCOW = timezone(timedelta(hours=3))
 EMPTY_COUNTS = dict(recognizedRows=0, recognizedCells=0, resolvedCells=0,
                     reviewRows=0, reviewCount=0, warningCount=0)
 
 
-def parser_key(reference_payload):
+def parser_key(reference_payload, merges):
     hasher = bytearray(reference_payload)
-    for name in ('download.py', 'pdf_table.py', 'matching.py', 'resolve.py', 'update.py'):
+    hasher.extend(data_bytes(merges))
+    for name in ('download.py', 'pdf_table.py', 'pdf_visibility.py', 'matching.py', 'additional_teachers.py',
+                 'resolve.py', 'update.py'):
         hasher.extend(Path(__file__).with_name(name).read_bytes())
     hasher.extend(Path(__file__).parent.parent.joinpath('requirements.txt').read_bytes())
     return f'{PARSER}:{digest(hasher)}'
@@ -49,6 +53,21 @@ def index(public):
     entries = manifest.get('dates', [])
     if manifest and manifest.get('formatVersion') != FORMAT:
         raise RuntimeError('unsupported_history_format')
+    directory = manifest.get('teacherDirectory')
+    directory_path = public / TEACHER_FILE
+    records = {}
+    if directory:
+        if (directory['path'] != TEACHER_FILE or directory_path.is_symlink()
+                or digest(directory_path.read_bytes()) != directory['sha256']):
+            raise RuntimeError('teacher_directory_checksum_mismatch')
+        teachers = read_json(directory_path)
+        if teachers['formatVersion'] != DIRECTORY_FORMAT:
+            raise RuntimeError('unsupported_public_teacher_directory')
+        records = {record['id']: record for record in teachers['teachers']}
+        if len(records) != len(teachers['teachers']):
+            raise RuntimeError('duplicate_public_teacher')
+    elif directory_path.exists():
+        raise RuntimeError('unindexed_teacher_directory')
     actual = sorted((public / 'replacements').glob('*'))
     expected = []
     for row in entries:
@@ -62,16 +81,28 @@ def index(public):
         payload = read_json(path)
         if any(payload.get(k) != row[k] for k in ('date', 'baseVersion', 'revision')):
             raise RuntimeError('history_metadata_mismatch')
+        extra_ids = additional_ids(payload['overrides'])
+        embedded = payload.get('additionalTeachers', [])
+        if (extra_ids != {entry['id'] for entry in embedded} or len(extra_ids) != len(embedded)
+                or any(records.get(entry['id'], {}).get('name') != entry['name'] for entry in embedded)):
+            raise RuntimeError('history_additional_teacher_mismatch')
         expected.append(path)
     if actual != sorted(set(expected)) or len(expected) != len(set(expected)):
         raise RuntimeError('unexpected_history_files')
     return manifest, {row['date']: row for row in entries}
 
 
+def additional_ids(overrides):
+    return {identity for override in overrides for lesson in override['lessons']
+            for identity in lesson['teacherIds'] if identity.startswith(PREFIX)}
+
+
 class Publication:
     def __init__(self, directory):
         self.public = directory / 'public'
         self.state_file = directory / 'source-state.json'
+        self.teacher_file = directory / TEACHER_FILE
+        self.teacher_directory = TeacherDirectory(read_json(self.teacher_file))
         self.status = {
             'formatVersion': FORMAT, 'lastCheckAt': None, 'lastSuccessfulDownloadAt': None,
             'lastDocumentDate': None, 'documentSha256': None, 'parserVersion': PARSER,
@@ -100,12 +131,18 @@ class Publication:
         self.status['newerUnverifiedDates'] = sorted(self.state['pending'])
         self.status['hasNewerUnverifiedRevision'] = bool(self.state['pending']) or has_unverified
         write_json(self.state_file, self.state)
+        write_json(self.teacher_file, self.teacher_directory.as_state())
         write_json(self.public / 'status.json', self.status)
         manifest = {
             'formatVersion': FORMAT, 'baseVersion': base_version or self.manifest.get('baseVersion'),
             'dataUpdatedAt': self.manifest.get('dataUpdatedAt'),
             'dates': [self.entries[day] for day in sorted(self.entries)],
         }
+        records = self.teacher_directory.public_records()
+        if records:
+            teacher_data = {'formatVersion': DIRECTORY_FORMAT, 'teachers': records}
+            write_json(self.public / TEACHER_FILE, teacher_data)
+            manifest['teacherDirectory'] = {'path': TEACHER_FILE, 'sha256': digest(data_bytes(teacher_data))}
         write_json(self.public / 'manifest.json', manifest)
         latest = read_json(self.public / self.entries[max(self.entries)]['path']) if self.entries else None
         write_json(self.public / 'latest.json', latest)
@@ -113,7 +150,7 @@ class Publication:
 
 
 def validate_public(public):
-    allowed = {'manifest.json', 'status.json', 'latest.json', 'replacements'}
+    allowed = {'manifest.json', 'status.json', 'latest.json', 'replacements', TEACHER_FILE}
     if any(p.is_symlink() or p.name not in allowed for p in public.iterdir()):
         raise RuntimeError('unexpected_public_payload')
     for name in ('manifest.json', 'status.json', 'latest.json'):
@@ -140,7 +177,11 @@ def on_source_error(publication, error, now):
 def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
     state, status = publication.state, publication.status
     reference = Reference(json.loads(reference_payload))
-    version = parser_key(reference_payload)
+    teacher_directory = TeacherDirectory(publication.teacher_directory.as_state())
+    teacher_directory.validate_targets(reference)
+    merges = {record['id']: record['mergedInto'] for record in teacher_directory.public_records()
+              if 'mergedInto' in record}
+    version = parser_key(reference_payload, merges)
     if state.get('nextRequestAt') and now < datetime.fromisoformat(state['nextRequestAt']):
         publication.save()
         return {'processingStatus': 'backoff', 'nextRequestAt': state['nextRequestAt']}
@@ -183,7 +224,12 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
     try:
         document = parser(response.content)
         current['date'] = status['lastDocumentDate'] = str(document.date)
-        overrides, issues, warnings = resolve(reference, document)
+
+        def teacher_from_sheet(name, printed, row):
+            source = dict(date=str(document.date), url=SOURCE_URL, sha256=sha, page=row['page'], row=row['row'])
+            return teacher_directory.replacement_id(reference, name, printed, source)
+
+        overrides, issues, warnings = resolve(reference, document, teacher_from_sheet)
         current['outcome'] = 'incomplete' if issues else 'verified'
     except (InvalidDocument, Review) as exc:
         if isinstance(exc, InvalidDocument) and exc.date is not None:
@@ -200,6 +246,10 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
         body = dict(formatVersion=FORMAT, baseVersion=reference.version, date=day, week=document.week,
                     sourceSha256=sha, sourceUrl=SOURCE_URL,
                     overrides=sorted(overrides, key=lambda row: (row['groupId'], row['slot'])))
+        extra_ids = additional_ids(overrides)
+        if extra_ids:
+            body['additionalTeachers'] = teacher_directory.public_records(extra_ids)
+        publication.teacher_directory = teacher_directory
         publication.commit_date(body, now)
         state['pending'].pop(day, None)
     if stale and current['outcome'] == 'verified':
@@ -214,7 +264,8 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
     current.update(counts=counts, review=issues)
     status.update(processingStatus='stale_document' if stale else current['outcome'], **counts)
     publication.save(reference.version)
-    return dict(status, issues=issues, warnings=warnings, rows=rows)
+    return dict(status, issues=issues, warnings=warnings, rows=rows,
+                additionalTeachers=teacher_directory.public_records(additional_ids(overrides)))
 
 
 def main():
@@ -228,19 +279,28 @@ def main():
     commands.add_argument('--bootstrap', action='store_true')
     commands.add_argument('--live', action='store_true')
     commands.add_argument('--check-file', action='store_true')
+    commands.add_argument('--merge-teacher', nargs=2, metavar=('EXTRA_ID', 'BASE_ID'))
     args = parser.parse_args()
     if args.at is not None and (args.at.tzinfo is None or not args.check_file):
         parser.error('--at requires --check-file and a timezone')
     if args.check_file and (not args.pdf or not args.reference):
         parser.error('--check-file requires --pdf and --reference')
-    if args.live and not args.reference:
-        parser.error('--live requires --reference')
+    if (args.live or args.merge_teacher) and not args.reference:
+        parser.error('--live and --merge-teacher require --reference')
     now = args.at or datetime.now(timezone.utc)
     if args.bootstrap:
         Publication(args.state).save()
         report = {'processingStatus': 'bootstrap'}
     elif args.live:
         report = run(Publication(args.state), args.reference.read_bytes(), now)
+    elif args.merge_teacher:
+        publication = Publication(args.state)
+        reference = Reference(read_json(args.reference))
+        publication.teacher_directory.validate_targets(reference)
+        publication.teacher_directory.confirm_merge(*args.merge_teacher, reference)
+        publication.manifest['dataUpdatedAt'] = iso(now)
+        publication.save()
+        report = {'processingStatus': 'teacher_merged'}
     else:
         content = args.pdf.read_bytes()
         check_pdf(content)

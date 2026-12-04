@@ -148,7 +148,7 @@ class UpdateTests(unittest.TestCase):
             row(pair='2', original='', change='Физика 1 п/гр Петров А.А.'),
             row(pair='2', original='', change='Математика 2 п/гр Смирнова Н.В.',
                 row=2, continuation=True),
-            row(group='К-1-1', original='', change='Физика Неизвестова М.В.', row=3),
+            row(group='К-1-1', original='', change='Физика Смирнова С.В.', row=3),
         )
         self.run_update(current=current)
         status = self.read('status.json')
@@ -162,7 +162,7 @@ class UpdateTests(unittest.TestCase):
     def test_issue_in_merged_cell_marks_all_its_rows_as_pending(self):
         current = document(
             row(pair='2', original='', change='Физика 1 п/гр Петров А.А.'),
-            row(pair='2', original='', change='Математика 2 п/гр Неизвестова М.В.',
+            row(pair='2', original='', change='Математика 2 п/гр Смирнова С.В.',
                 row=2, continuation=True),
         )
         report, _, _ = self.run_update(current=current)

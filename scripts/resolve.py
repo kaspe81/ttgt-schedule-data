@@ -6,6 +6,7 @@ import json
 import re
 from urllib.parse import quote
 
+from scripts.additional_teachers import TeacherReview
 from scripts.matching import ReferenceMatcher, match_key, select_original
 
 INITIAL = r'[А-ЯЁA-Z]'
@@ -64,8 +65,10 @@ def parts(text, reference):
             if tags:
                 raise Review('ambiguous_subgroup')
             result[-1]['teachers'].append(teacher)
+            result[-1]['printedTeachers'].append(hit[0].strip())
         else:
-            result.append(dict(subject=subject, teachers=[teacher], subgroup=tags[0] if tags else None))
+            result.append(dict(subject=subject, teachers=[teacher], printedTeachers=[hit[0].strip()],
+                               subgroup=tags[0] if tags else None))
         end = hit.end()
     tail = text[end:].strip(' ,;:+–—')
     if not result and tail:
@@ -105,6 +108,20 @@ class Reference:
             (r['semesterId'], r['week'], r['weekday'], r['groupId'], r['slot']): r['lessons']
             for r in value['baseSlots']
         }
+        self.courses = {group['id']: group.get('course') for group in value['groups']}
+        self.group_subjects = defaultdict(set)
+        self.group_teacher_subjects = defaultdict(set)
+        self.course_teacher_subjects = defaultdict(set)
+        for (semester, _, _, group, _), lessons in self.slots.items():
+            course = self.courses[group]
+            for lesson in lessons:
+                subject = lesson['subjectId']
+                if subject:
+                    self.group_subjects[semester, group].add(subject)
+                    for teacher in lesson['teacherIds']:
+                        self.group_teacher_subjects[semester, group, teacher].add(subject)
+                        if course is not None:
+                            self.course_teacher_subjects[semester, course, teacher].add(subject)
 
     def candidates(self, kind, text):
         return self.matchers[kind].resolve(text).candidates
@@ -118,11 +135,29 @@ class Reference:
     def ids(self, kind, text):
         return {self.catalog[kind][name] for name in self.candidates(kind, text)}
 
-    def base_on(self, document):
-        active = [s for s in self.semesters if s['from'] <= str(document.date) <= s['through']]
+    def replacement_subject(self, text, semester, group, teachers):
+        candidates = self.ids('subject', text)
+        if len(candidates) > 1 and teachers:
+            studied = candidates & self.group_subjects[semester, group]
+            in_group = studied.intersection(*(self.group_teacher_subjects[semester, group, t] for t in teachers))
+            if len(in_group) == 1:
+                return next(iter(in_group))
+            course = self.courses[group]
+            in_course = studied.intersection(*(self.course_teacher_subjects[semester, course, t] for t in teachers))
+            if len(in_course) == 1:
+                return next(iter(in_course))
+        if len(candidates) != 1:
+            raise Review('ambiguous_subject' if candidates else 'unknown_subject')
+        return next(iter(candidates))
+
+    def semester_on(self, day):
+        active = [s for s in self.semesters if s['from'] <= str(day) <= s['through']]
         if len(active) != 1:
             raise Review('date_outside_semester')
-        term = active[0]
+        return active[0]
+
+    def base_on(self, document):
+        term = self.semester_on(document.date)
         anchor = date.fromisoformat(term['firstWeekMonday'])
         week = ((document.date - anchor).days // 7) % 2 + 1
         if week != document.week:
@@ -141,19 +176,27 @@ def original_ids(reference, base, field):
         subjects = reference.ids('subject', part['subject']) | reference.original_aliases.get(match_key(part['subject']), set())
         teachers = [reference.ids('teacher', name) for name in part['teachers']]
         if not teachers:
-            raise Review('original_teacher_missing')
-        possible = [
-            lesson for lesson in base
-            if all(len(ids.intersection(lesson['teacherIds'])) == 1 for ids in teachers)
-        ]
-        target = select_original(possible, set.union(*teachers), subjects, part['subgroup'])
+            # A printed subject alone confirms the target only when the cell
+            # has one lesson and its exact subject can be independently verified.
+            match = reference.matchers['subject'].resolve(part['subject'])
+            if (len(base) != 1 or part['subgroup'] or match.value is None
+                    or match.method not in ('exact', 'format', 'homoglyph')
+                    or base[0]['subjectId'] != reference.catalog['subject'][match.value]):
+                raise Review('original_teacher_missing')
+            target = base[0]
+        else:
+            possible = [
+                lesson for lesson in base
+                if all(len(ids.intersection(lesson['teacherIds'])) == 1 for ids in teachers)
+            ]
+            target = select_original(possible, set.union(*teachers), subjects, part['subgroup'])
         if target is None or target['id'] in selected:
             raise Review('original_not_uniquely_identified')
         selected[target['id']] = target
     return selected
 
 
-def make_lessons(reference, rows, base, parent_id, warnings):
+def make_lessons(reference, rows, base, parent_id, warnings, semester, group, teacher_from_sheet):
     original_fields = {row['original'] for row in rows}
     if len(original_fields) != 1:
         raise Review('inconsistent_original_for_continuation')
@@ -178,14 +221,17 @@ def make_lessons(reference, rows, base, parent_id, warnings):
             subgroup = part['subgroup']
             candidates = known_label[subgroup] if subgroup and known_label[subgroup] else list(original.values())
             prior = candidates[0] if len(candidates) == 1 else None
-            if part['subject']:
-                _, subject = reference.unique('subject', part['subject'])
-            else:
-                subject = prior['subjectId'] if prior else None
             if part['teachers']:
-                teachers = [reference.unique('teacher', name)[1] for name in part['teachers']]
+                teachers = [
+                    teacher_from_sheet(name, printed, row)
+                    for name, printed in zip(part['teachers'], part['printedTeachers'], strict=True)
+                ]
             else:
                 teachers = prior['teacherIds'] if prior else []
+            if part['subject']:
+                subject = reference.replacement_subject(part['subject'], semester, group, teachers)
+            else:
+                subject = prior['subjectId'] if prior else None
             if not subject or not teachers or len(teachers) != len(set(teachers)):
                 raise Review('missing_or_ambiguous_lesson_fields')
             rooms, raw = [], []
@@ -246,8 +292,12 @@ def added_conflicts(base, overrides, dateslots):
             for kind, entity, a, b in sorted(conflicts(updated) - conflicts(base))]
 
 
-def resolve(reference, document):
+def resolve(reference, document, teacher_from_sheet=None):
+    if teacher_from_sheet is None:
+        def teacher_from_sheet(name, _printed, _row):
+            return reference.unique('teacher', name)[1]
     base, dateslots = reference.base_on(document)
+    semester = reference.semester_on(document.date)['id']
     changes = defaultdict(list)
     warnings, issues, overrides = [], [], []
     for row in document.rows:
@@ -268,9 +318,10 @@ def resolve(reference, document):
         try:
             group = reference.unique('group', rows[0]['group'])[0]
             parent = source_id('override', f'{document.date}/{group}/{slot}')
-            lessons = make_lessons(reference, rows, base[group_id, slot], parent, warnings)
+            lessons = make_lessons(reference, rows, base[group_id, slot], parent, warnings,
+                                   semester, group_id, teacher_from_sheet)
             overrides.append(dict(id=parent, date=str(document.date), groupId=group_id, slot=slot, lessons=lessons))
-        except Review as exc:
+        except (Review, TeacherReview) as exc:
             issue = dict(code=str(exc), row=rows[0]['row'])
             if len(rows) > 1:
                 issue['rows'] = [row['row'] for row in rows]

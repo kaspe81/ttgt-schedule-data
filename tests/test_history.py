@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 
+from scripts.additional_teachers import TeacherDirectory, extra_id
 from scripts.update import Publication, validate_public
 
 HISTORY = Path(__file__).resolve().parents[1] / 'scripts/history.sh'
@@ -29,7 +30,13 @@ class HistoryTests(unittest.TestCase):
             git('-c', 'user.name=Test', '-c', 'user.email=test@example.test',
                 'commit', '--allow-empty', '-m', 'Initial', cwd=clone)
             history('restore', state)
-            Publication(state).save()
+            publication = Publication(state)
+            identity = extra_id('Фомина К.П.')
+            publication.teacher_directory = TeacherDirectory({
+                'formatVersion': 1,
+                'teachers': [{'id': identity, 'name': 'Фомина К.П.', 'sources': [{'row': 1}]}],
+            })
+            publication.save()
             history('save', state)
             saved_head = git('rev-parse', 'HEAD', cwd=state)
             original = (state / 'public/manifest.json').read_bytes()
@@ -43,5 +50,7 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(git('rev-parse', 'HEAD', cwd=worktree), saved_head)
             self.assertEqual((worktree / 'public/manifest.json').read_bytes(), original)
             validate_public(worktree / 'public')
+            self.assertEqual(Publication(worktree).teacher_directory.as_state(),
+                             publication.teacher_directory.as_state())
             history('save', worktree)
             self.assertEqual(git('rev-parse', 'HEAD', cwd=worktree), saved_head)

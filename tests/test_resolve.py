@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from helpers import document, example_reference, row
+from helpers import document, example_reference, lesson, row
 from scripts.matching import ReferenceMatcher
 from scripts.prepare_reference import chunks, restore
 from scripts.resolve import Reference, Review, base_version, data_bytes, resolve
@@ -136,3 +136,54 @@ class ResolveTests(unittest.TestCase):
         _, issues, _ = resolve(self.reference, document(row(change='Физика Смирнова Н.К.')))
         # Two known names cannot be chosen by similarity or by their assignment.
         self.assertEqual(issues[0]['code'], 'unknown_teacher')
+
+    def test_multiple_prefixes_and_printed_middle_contractions(self):
+        names = ['Технология механического производства строительных материалов',
+                 'Технология механического проектирования строительных материалов']
+        matcher = ReferenceMatcher(names, {}, subject=True)
+        self.assertEqual(matcher.resolve('Техн мех пр-ва строит материалов').value, names[0])
+        self.assertCountEqual(matcher.resolve('Техн мех про строит материалов').candidates, names)
+        self.assertFalse(matcher.resolve('Техн мех материалов').candidates)
+        self.assertFalse(matcher.resolve('Техн мех строит пр-ва материалов').candidates)
+
+    def test_ambiguous_subject_uses_same_group_and_printed_teacher(self):
+        self.value['aliases']['subject']['Наука'] = ['История', 'Физика']
+        next(slot for slot in self.value['baseSlots']
+             if slot['groupId'] == 'g1' and slot['weekday'] == 1 and slot['slot'] == 'pair:2'
+             )['lessons'] = [lesson('l3', subject='s2', teacher='t3')]
+        self.value['baseVersion'] = base_version(self.value)
+        reference = Reference(self.value)
+        additions = document(row(pair='2', original='', change='Наука Смирнова Н.С.'))
+        updates, issues, _ = resolve(reference, additions)
+        self.assertEqual(issues, [])
+        self.assertEqual(updates[0]['lessons'][0]['subjectId'], 's2')
+        self.assertEqual(updates[0]['lessons'][0]['teacherIds'], ['t3'])
+        _, issues, _ = resolve(reference, document(row(pair='2', original='', change='Наука Смирнова М.В.')))
+        self.assertEqual(issues[0]['code'], 'ambiguous_subject')
+
+    def test_course_context_requires_subject_studied_by_group(self):
+        for group in self.value['groups']:
+            group['course'] = 1
+        self.value['aliases']['subject']['Наука'] = ['История', 'Физика']
+        for group, teacher in [('g1', 't2'), ('g2', 't4')]:
+            next(slot for slot in self.value['baseSlots']
+                 if slot['groupId'] == group and slot['weekday'] == 1 and slot['slot'] == 'pair:2'
+                 )['lessons'] = [lesson(f'l-{teacher}', subject='s2', teacher=teacher)]
+        self.value['baseVersion'] = base_version(self.value)
+        reference = Reference(self.value)
+        self.assertEqual(reference.replacement_subject('Наука', '2026', 'g1', ['t4']), 's2')
+        # A course assignment cannot select a subject absent from the recipient group.
+        with self.assertRaisesRegex(Review, 'ambiguous_subject'):
+            reference.replacement_subject('Наука', '2026', 'g2', ['t1'])
+
+    def test_exact_subject_without_teacher_requires_single_original_lesson(self):
+        change = document(row(original='История', change='История Смирнова М.В.'))
+        _, issues, _ = resolve(self.reference, change)
+        self.assertEqual(issues[0]['code'], 'original_teacher_missing')
+        next(slot for slot in self.value['baseSlots']
+             if slot['groupId'] == 'g1' and slot['weekday'] == 2 and slot['slot'] == 'pair:1'
+             )['lessons'] = [lesson()]
+        self.value['baseVersion'] = base_version(self.value)
+        updates, issues, _ = resolve(Reference(self.value), change)
+        self.assertEqual(issues, [])
+        self.assertEqual(updates[0]['lessons'][0]['teacherIds'], ['t4'])

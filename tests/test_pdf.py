@@ -131,3 +131,56 @@ class LocalOfficialTest(unittest.TestCase):
                              if update['groupId'] == reference.catalog['group'][subgroup_row['group']]
                              and update['slot'] == f"pair:{subgroup_row['pair']}")
         self.assertEqual([lesson['subgroup'] for lesson in subgroup_slot['lessons']], ['1 п/гр', '2 п/гр'])
+
+    @unittest.skipUnless(all(os.environ.get(key) for key in ('TTGT_TEST_DEC7_PDF', 'TTGT_TEST_REFERENCE')),
+                         'local official fixtures only')
+    def test_dec7_clipped_cells_and_contextual_replacements(self):
+        pdf = Path(os.environ['TTGT_TEST_DEC7_PDF']).read_bytes()
+        parsed = parse_pdf(pdf)
+        reference = Reference(json.loads(Path(os.environ['TTGT_TEST_REFERENCE']).read_bytes()))
+        self.assertEqual((str(parsed.date), parsed.week, len(parsed.rows)), ('2026-12-07', 1, 49))
+        self.assertEqual(sum(not row['continuation'] for row in parsed.rows), 48)
+        updates, issues, warnings = resolve(reference, parsed)
+        self.assertEqual(len(updates), 47)
+        self.assertEqual(issues, [dict(code='unknown_teacher', row=46)])
+        self.assertEqual(len(warnings), 10)
+        slots, _ = reference.base_on(parsed)
+        changed = {(record['groupId'], record['slot']): record['lessons'] for record in updates}
+        subject_names = {id: name for name, id in reference.catalog['subject'].items()}
+        teacher_names = {id: name for name, id in reference.catalog['teacher'].items()}
+
+        def row_and_key(number):
+            row = parsed.rows[number - 1]
+            return row, (reference.catalog['group'][row['group']], 'pair:' + row['pair'])
+
+        for number in (11, 44, 45):
+            row, key = row_and_key(number)
+            original, = slots[key]
+            subject = subject_names[original['subjectId']]
+            teacher = teacher_names[original['teacherIds'][0]]
+            expected = subject if number == 44 else f'{subject} {teacher}'
+            self.assertEqual(' '.join(row['original'].split()), expected)
+
+        for number in (21, 22, 23, 36):
+            _, key = row_and_key(number)
+            self.assertEqual(changed[key], [])
+
+        row, key = row_and_key(35)
+        addition, = changed[key]
+        targets = reference.ids('subject', 'ИТ в ПД')
+        semester = reference.semester_on(parsed.date)['id']
+        self.assertEqual(len(targets), 2)
+        self.assertEqual(targets & reference.group_teacher_subjects[semester, key[0], addition['teacherIds'][0]],
+                         {addition['subjectId']})
+
+        rows = [row_and_key(number) for number in (38, 39)]
+        self.assertEqual(rows[0][1], rows[1][1])
+        self.assertTrue(rows[1][0]['continuation'])
+        for (row, _), replacement in zip(rows, changed[rows[0][1]], strict=True):
+            self.assertEqual(replacement['roomIds'], [reference.catalog['room'][row['room']]])
+            self.assertTrue(row['change'].endswith(teacher_names[replacement['teacherIds'][0]]))
+
+        _, key47 = row_and_key(47)
+        _, key48 = row_and_key(48)
+        self.assertEqual(changed[key47][0]['subjectId'], slots[key48][0]['subjectId'])
+        self.assertEqual(changed[key47][0]['teacherIds'], slots[key48][0]['teacherIds'])
