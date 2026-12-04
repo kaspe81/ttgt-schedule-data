@@ -1,0 +1,192 @@
+"""Read the ruled table and validate its layout using the PDF text layer."""
+from dataclasses import dataclass
+from datetime import date
+from io import BytesIO
+import re
+
+import pdfplumber
+from pdfplumber.utils.exceptions import PdfminerException
+from pdfminer.psparser import PSException
+from pdfminer.pdfdocument import PDFException
+
+MONTHS = 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split()
+WEEKDAYS = 'понедельник вторник среда четверг пятница суббота воскресенье'.split()
+COLUMN_NAMES = ('группа', 'пара', 'предметпорасписанию', 'изменения')
+DASHES = str.maketrans('‐‑‒–—−', '------')
+GROUP = re.compile(r'[А-ЯЁA-Z]{1,6}\s*-\s*\d{1,2}\s*-\s*\d{1,3}', re.I)
+PAIR = re.compile(r'\d{1,2}')
+
+
+class InvalidDocument(ValueError):
+    date = None
+
+
+@dataclass(frozen=True)
+class Document:
+    date: date
+    week: int
+    rows: list[dict]
+
+
+def tidy(value):
+    return ' '.join((value or '').split())
+
+
+def raw_cell(value):
+    return '\n'.join(' '.join(line.split()) for line in (value or '').splitlines()).strip()
+
+
+def key(value):
+    return ''.join(c for c in value.casefold() if c.isalnum())
+
+
+def heading(text):
+    if not re.search(r'лист\s+изменений\s+в\s+расписании', text, re.I):
+        raise InvalidDocument('unrecognized_title')
+    dates = re.findall(
+        rf'\b(\d{{1,2}})\s+({"|".join(MONTHS)})\s+(\d{{4}})\s*г?\.?\s+([а-яё]+)',
+        text.casefold(),
+    )
+    weeks = re.findall(r'\b([12])\s*(?:-\s*[ая]+\s*)?недел[яию]\b', text.casefold())
+    if len(dates) != 1 or len(weeks) != 1:
+        raise InvalidDocument('missing_or_ambiguous_date_or_week')
+    day, month, year, weekday = dates[0]
+    try:
+        school_date = date(int(year), MONTHS.index(month) + 1, int(day))
+    except ValueError as exc:
+        raise InvalidDocument('invalid_date') from exc
+    if WEEKDAYS[school_date.weekday()] != weekday:
+        raise InvalidDocument('wrong_weekday')
+    return school_date, int(weeks[0])
+
+
+def is_header(values):
+    return tuple(map(key, values[:4])) == COLUMN_NAMES
+
+
+def extract_rows(table, columns):
+    """Reuse a vertically merged cell only when it geometrically covers the row."""
+    matrix = table.extract()
+    spans = list(zip(table.rows, matrix))
+    for row, values in spans:
+        if len(values) != 5:
+            raise InvalidDocument('wrong_number_of_columns')
+        if is_header([v or '' for v in values]):
+            yield row, [tidy(v) for v in values], True, False
+            continue
+        if key(values[0] or '').startswith('диспетчер') and all(v is None for v in values[1:]):
+            continue
+        anchors = [box for box in row.cells[1:] if box]
+        if not anchors:
+            raise InvalidDocument('missing_row_geometry')
+        bottom = min(box[3] for box in anchors)
+        top = min(box[1] for box in anchors)
+        midpoint = (top + bottom) / 2
+        merged_pair = row.cells[1] is None
+        for index in range(5):
+            if row.cells[index] is not None:
+                continue
+            center = columns[index]
+            for prior, other_values in spans:
+                box = prior.cells[index]
+                if box and box[0] < center < box[2] and box[1] < midpoint < box[3]:
+                    values[index] = other_values[index]
+                    break
+        yield row, [raw_cell(v) if i >= 2 else tidy(v) for i, v in enumerate(values)], row.cells[0] is not None, merged_pair
+
+
+
+def parse_pdf(content):
+    document_date = None
+    try:
+        with pdfplumber.open(BytesIO(content)) as pdf:
+            if not 1 <= len(pdf.pages) <= 25:
+                raise InvalidDocument('unexpected_number_of_pages')
+            rows = []
+            document_date = week = previous_group = columns = None
+            footer_found = False
+            for page in pdf.pages:
+                if not page.chars:
+                    raise InvalidDocument('missing_text_layer')
+                tables = page.find_tables()
+                if len(tables) != 1:
+                    raise InvalidDocument('unrecognized_table_layout')
+                table = tables[0]
+                header_text = page.crop((0, 0, page.width, table.bbox[1])).extract_text() or ''
+                if page.page_number == 1:
+                    document_date, week = heading(header_text)
+                elif 'лист изменений' in header_text.casefold() and heading(header_text) != (document_date, week):
+                    raise InvalidDocument('inconsistent_page_heading')
+                col_objects = table.columns
+                if len(col_objects) != 5:
+                    raise InvalidDocument('wrong_number_of_columns')
+                centers = []
+                for index, col in enumerate(col_objects):
+                    boxes = [box for box in col.cells if box and box[2] - box[0] < table.bbox[2] - table.bbox[0] - 4]
+                    if index == 0 and not boxes and columns is not None:
+                        centers.append(columns[0])
+                    elif boxes:
+                        left, _, right, _ = min(boxes, key=lambda box: box[2] - box[0])
+                        centers.append((left + right) / 2)
+                    else:
+                        raise InvalidDocument('missing_column_geometry')
+                if columns is not None and any(abs(a - b) > 4 for a, b in zip(columns, centers)):
+                    raise InvalidDocument('inconsistent_page_columns')
+                columns = centers
+                footer_found = bool(re.search(r'\bдиспетчер\b', (page.extract_text() or '').casefold()))
+                tail_group = None
+                if page.page_number < len(pdf.pages) and table.bbox[3] < page.height:
+                    tail = tidy(page.crop((table.bbox[0], table.bbox[3], columns[1], page.height)).extract_text())
+                    if GROUP.fullmatch(tail.translate(DASHES)):
+                        tail_group = re.sub(r'\s+', '', tail.translate(DASHES))
+                group_spans = [
+                    row.cells[0] for row in table.rows if row.cells[0] and row.cells[0][2] < columns[1]
+                ]
+                last_group_bottom = max((box[3] for box in group_spans), default=0)
+                first_group_top = min((box[1] for box in group_spans), default=page.height)
+                pending_group = False
+                found_header = False
+                page_count = 0
+                for geometry, values, group_box, merged_pair in extract_rows(table, columns):
+                    group, pair, original, change, room = values
+                    if is_header(values) and not page_count and not found_header:
+                        found_header = True
+                        continue
+                    if page.page_number == 1 and not found_header:
+                        raise InvalidDocument('missing_table_header')
+                    group = re.sub(r'\s+', '', group.translate(DASHES))
+                    if group:
+                        if not GROUP.fullmatch(group):
+                            raise InvalidDocument('unreadable_group_cell')
+                        previous_group = group
+                    elif tail_group and not group_box and geometry.cells[1] and geometry.cells[1][1] >= last_group_bottom - .1:
+                        previous_group = tail_group
+                        pending_group = True
+                    else:
+                        pair_box = geometry.cells[1]
+                        continuing_page = (
+                            page.page_number > 1 and not group_box and previous_group
+                            and pair_box and pair_box[1] < first_group_top
+                        )
+                        if not continuing_page:
+                            raise InvalidDocument('missing_group_cell')
+                    if not PAIR.fullmatch(pair) or not (change or room):
+                        raise InvalidDocument('incomplete_table_row')
+                    page_count += 1
+                    rows.append(dict(page=page.page_number, row=len(rows) + 1,
+                                     group=previous_group, pair=pair, original=original,
+                                     change=change, room=room, continuation=merged_pair))
+                if tail_group and not pending_group:
+                    raise InvalidDocument('orphan_group_label')
+                if not page_count:
+                    raise InvalidDocument('empty_table_page')
+            if not footer_found:
+                raise InvalidDocument('missing_closing_footer')
+            return Document(document_date, week, rows)
+    except InvalidDocument as exc:
+        exc.date = document_date
+        raise
+    except (PdfminerException, PDFException, PSException, ValueError, OSError, TypeError, IndexError) as exc:
+        error = InvalidDocument('corrupt_pdf')
+        error.date = document_date
+        raise error from exc

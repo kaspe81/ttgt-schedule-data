@@ -1,0 +1,259 @@
+"""Maintain history and build a narrowly scoped GitHub Pages snapshot."""
+import argparse
+from datetime import date, datetime, timedelta, timezone
+import json
+from pathlib import Path
+import tempfile
+
+from scripts.download import SOURCE_URL, SourceError, check_pdf, fetch
+from scripts.pdf_table import InvalidDocument, parse_pdf
+from scripts.resolve import Reference, Review, data_bytes, digest, resolve
+
+FORMAT = 1
+PARSER = '1.0.0'
+MOSCOW = timezone(timedelta(hours=3))
+
+
+def parser_key(reference_payload):
+    hasher = bytearray(reference_payload)
+    for name in ('download.py', 'pdf_table.py', 'matching.py', 'resolve.py', 'update.py'):
+        hasher.extend(Path(__file__).with_name(name).read_bytes())
+    hasher.extend(Path(__file__).parent.parent.joinpath('requirements.txt').read_bytes())
+    return f'{PARSER}:{digest(hasher)}'
+
+
+def iso(now):
+    return now.astimezone(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
+
+
+def read_json(path, default=None):
+    return json.loads(path.read_bytes()) if path.exists() else default
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+        temp = Path(handle.name)
+        try:
+            handle.write(data_bytes(value))
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
+    temp.replace(path)
+
+
+def index(public):
+    manifest = read_json(public / 'manifest.json', {})
+    entries = manifest.get('dates', [])
+    if manifest and manifest.get('formatVersion') != FORMAT:
+        raise RuntimeError('unsupported_history_format')
+    actual = sorted((public / 'replacements').glob('*'))
+    expected = []
+    for row in entries:
+        day = date.fromisoformat(row['date']).isoformat()
+        file = f'replacements/{day}.json'
+        if row['path'] != file:
+            raise RuntimeError('invalid_history_path')
+        path = public / file
+        if path.is_symlink() or digest(path.read_bytes()) != row['sha256']:
+            raise RuntimeError('history_checksum_mismatch')
+        payload = read_json(path)
+        if any(payload.get(k) != row[k] for k in ('date', 'baseVersion', 'revision')):
+            raise RuntimeError('history_metadata_mismatch')
+        expected.append(path)
+    if actual != sorted(set(expected)) or len(expected) != len(set(expected)):
+        raise RuntimeError('unexpected_history_files')
+    return manifest, {row['date']: row for row in entries}
+
+
+class Publication:
+    def __init__(self, directory):
+        self.public = directory / 'public'
+        self.state_file = directory / 'source-state.json'
+        self.status = read_json(self.public / 'status.json', {
+            'formatVersion': FORMAT, 'lastCheckAt': None, 'lastSuccessfulDownloadAt': None,
+            'lastDocumentDate': None, 'documentSha256': None, 'parserVersion': PARSER,
+            'processingStatus': 'awaiting_data', 'recognizedRows': 0, 'warningCount': 0,
+            'reviewCount': 0, 'newerUnverifiedDates': [],
+        })
+        self.state = read_json(self.state_file, {'failureCount': 0, 'pending': {}})
+        self.manifest, self.entries = index(self.public)
+
+    def commit_date(self, body, now):
+        day = body['date']
+        revision = digest(data_bytes(body))
+        payload = dict(body, revision=revision)
+        path = f'replacements/{day}.json'
+        current = self.entries.get(day)
+        if current and current['revision'] == revision:
+            return
+        write_json(self.public / path, payload)
+        self.entries[day] = dict(date=day, revision=revision, path=path,
+                                 sha256=digest(data_bytes(payload)), baseVersion=body['baseVersion'])
+        self.manifest['dataUpdatedAt'] = iso(now)
+
+    def save(self, base_version=None):
+        review = self.status.get('reviewCount', 0)
+        has_unverified = self.status['processingStatus'] in ('incomplete', 'invalid') and review > 0
+        self.status['newerUnverifiedDates'] = sorted(self.state['pending'])
+        self.status['hasNewerUnverifiedRevision'] = bool(self.state['pending']) or has_unverified
+        write_json(self.state_file, self.state)
+        write_json(self.public / 'status.json', self.status)
+        manifest = {
+            'formatVersion': FORMAT, 'baseVersion': base_version or self.manifest.get('baseVersion'),
+            'dataUpdatedAt': self.manifest.get('dataUpdatedAt'),
+            'dates': [self.entries[day] for day in sorted(self.entries)],
+        }
+        write_json(self.public / 'manifest.json', manifest)
+        latest = read_json(self.public / self.entries[max(self.entries)]['path']) if self.entries else None
+        write_json(self.public / 'latest.json', latest)
+        validate_public(self.public)
+
+
+def validate_public(public):
+    allowed = {'manifest.json', 'status.json', 'latest.json', 'replacements'}
+    if any(p.is_symlink() or p.name not in allowed for p in public.iterdir()):
+        raise RuntimeError('unexpected_public_payload')
+    for name in ('manifest.json', 'status.json', 'latest.json'):
+        if not (public / name).is_file():
+            raise RuntimeError('missing_public_output')
+    if (public / 'replacements').exists() and not (public / 'replacements').is_dir():
+        raise RuntimeError('invalid_replacements_directory')
+    _, entries = index(public)
+    latest = read_json(public / 'latest.json')
+    expected = read_json(public / entries[max(entries)]['path']) if entries else None
+    if latest != expected:
+        raise RuntimeError('latest_mismatch')
+
+
+def on_source_error(publication, error, now):
+    state, status = publication.state, publication.status
+    state['failureCount'] += 1
+    delay = min(360, 30 * 2 ** (min(state['failureCount'], 5) - 1))
+    retry = max(now + timedelta(minutes=delay), error.retry_after or now)
+    state['nextRequestAt'] = iso(retry)
+    status.update(processingStatus=str(error), nextRequestAt=iso(retry), recognizedRows=0,
+                  warningCount=0, reviewCount=0)
+
+
+def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
+    state, status = publication.state, publication.status
+    reference = Reference(json.loads(reference_payload))
+    version = parser_key(reference_payload)
+    if state.get('nextRequestAt') and now < datetime.fromisoformat(state['nextRequestAt']):
+        publication.save()
+        return {'processingStatus': 'backoff', 'nextRequestAt': state['nextRequestAt']}
+
+    status.update(lastCheckAt=iso(now), parserVersion=PARSER, nextRequestAt=None)
+    previous = state.get('lastDocument', {})
+    compatible = (previous.get('parserKey') == version
+                  and previous.get('outcome') in ('verified', 'verified_stale'))
+    try:
+        response = fetcher(etag=previous.get('etag') if compatible else None,
+                           last_modified=previous.get('lastModified') if compatible else None,
+                           now=now)
+    except SourceError as exc:
+        on_source_error(publication, exc, now)
+        publication.save(reference.version)
+        return status.copy()
+
+    if response.content is not None:
+        status['lastSuccessfulDownloadAt'] = iso(now)
+    state.update(failureCount=0, nextRequestAt=None)
+    sha = digest(response.content) if response.content is not None else previous.get('sha256')
+    current = {'sha256': sha, 'receivedAt': iso(now) if response.content is not None else previous.get('receivedAt'),
+               'etag': response.etag or (previous.get('etag') if response.content is None else None),
+               'lastModified': response.last_modified or (previous.get('lastModified') if response.content is None else None),
+               'parserKey': version, 'parserVersion': PARSER, 'date': None, 'outcome': 'invalid'}
+    state['lastDocument'] = current
+    status.update(lastDocumentDate=None, documentSha256=sha, recognizedRows=0, reviewCount=0, warningCount=0)
+    if compatible and sha == previous.get('sha256'):
+        current.update({k: previous[k] for k in ('outcome', 'date', 'rowCount', 'warningCount')})
+        previous_date = date.fromisoformat(current['date'])
+        outcome = 'stale_document' if previous_date < now.astimezone(MOSCOW).date() else 'unchanged'
+        status.update(lastDocumentDate=current['date'], processingStatus=outcome,
+                      recognizedRows=current['rowCount'], warningCount=current['warningCount'])
+        publication.save(reference.version)
+        return status.copy()
+    if response.content is None:
+        raise RuntimeError('unsolicited_not_modified')
+
+    document = None
+    issues, warnings, overrides = [], [], []
+    try:
+        document = parser(response.content)
+        current['date'] = status['lastDocumentDate'] = str(document.date)
+        status['recognizedRows'] = len(document.rows)
+        overrides, issues, warnings = resolve(reference, document)
+        current['outcome'] = 'incomplete' if issues else 'verified'
+    except (InvalidDocument, Review) as exc:
+        if isinstance(exc, InvalidDocument) and exc.date is not None:
+            current['date'] = status['lastDocumentDate'] = str(exc.date)
+        issues.append({'code': str(exc)})
+
+    day = current['date']
+    if issues and day in publication.entries:
+        old = read_json(publication.public / publication.entries[day]['path'])
+        if sha != old['sourceSha256']:
+            state['pending'][day] = sha
+    stale = day and date.fromisoformat(day) < now.astimezone(MOSCOW).date()
+    if current['outcome'] == 'verified' and (not stale or day in publication.entries):
+        body = dict(formatVersion=FORMAT, baseVersion=reference.version, date=day, week=document.week,
+                    sourceSha256=sha, sourceUrl=SOURCE_URL,
+                    overrides=sorted(overrides, key=lambda row: (row['groupId'], row['slot'])))
+        publication.commit_date(body, now)
+        state['pending'].pop(day, None)
+    if stale and current['outcome'] == 'verified':
+        current['outcome'] = 'verified_stale'
+    current.update(rowCount=status['recognizedRows'], warningCount=len(warnings),
+                   review=[{key: issue[key] for key in ('row', 'code') if key in issue} for issue in issues])
+    status.update(processingStatus='stale_document' if stale else current['outcome'],
+                  warningCount=len(warnings), reviewCount=len(issues))
+    publication.save(reference.version)
+    return dict(status, issues=issues, warnings=warnings, rows=document.rows if document else [],
+                resolvedCells=len(overrides))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--state', type=Path, default=Path('.state'))
+    parser.add_argument('--reference', type=Path)
+    parser.add_argument('--pdf', type=Path)
+    parser.add_argument('--report', type=Path)
+    parser.add_argument('--at', type=datetime.fromisoformat)
+    commands = parser.add_mutually_exclusive_group(required=True)
+    commands.add_argument('--bootstrap', action='store_true')
+    commands.add_argument('--live', action='store_true')
+    commands.add_argument('--check-file', action='store_true')
+    args = parser.parse_args()
+    if args.at is not None and (args.at.tzinfo is None or not args.check_file):
+        parser.error('--at requires --check-file and a timezone')
+    if args.check_file and (not args.pdf or not args.reference):
+        parser.error('--check-file requires --pdf and --reference')
+    if args.live and not args.reference:
+        parser.error('--live requires --reference')
+    now = args.at or datetime.now(timezone.utc)
+    if args.bootstrap:
+        Publication(args.state).save()
+        report = {'processingStatus': 'bootstrap'}
+    elif args.live:
+        report = run(Publication(args.state), args.reference.read_bytes(), now)
+    else:
+        content = args.pdf.read_bytes()
+        check_pdf(content)
+
+        def local_fetch(**_):
+            from scripts.download import Response
+            return Response(content, None, None)
+
+        with tempfile.TemporaryDirectory() as isolated:
+            report = run(Publication(Path(isolated)), args.reference.read_bytes(), now, fetcher=local_fetch)
+    if args.report:
+        write_json(args.report, report)
+    print(json.dumps({key: report[key] for key in ('processingStatus', 'lastDocumentDate', 'recognizedRows',
+                                                  'reviewCount', 'warningCount', 'resolvedCells', 'nextRequestAt')
+                      if key in report}, ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,9 @@
+__pycache__/
+.venv/
+.pytest_cache/
+.state/
+report.local.json
+reference/*.local.json
+tests/fixtures/*.local.json
+*.pdf
+!tests/fixtures/example.pdf

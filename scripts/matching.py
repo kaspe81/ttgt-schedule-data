@@ -1,0 +1,87 @@
+"""Resolve a replacement against the baseline directory without inventing entries."""
+from collections import defaultdict
+from dataclasses import dataclass
+import unicodedata
+
+HOMOGLYPHS = str.maketrans('abcehkmoptxy', 'авсенкмортху')
+
+
+def match_key(text):
+    return ''.join(
+        char for char in unicodedata.normalize('NFKC', text).casefold()
+        if char.isalnum()
+    )
+
+
+@dataclass(frozen=True)
+class Match:
+    candidates: tuple[str, ...]
+    method: str
+
+    @property
+    def value(self):
+        return self.candidates[0] if len(self.candidates) == 1 else None
+
+
+class ReferenceMatcher:
+    def __init__(self, names, aliases, *, teacher=False):
+        self._names = frozenset(names)
+        self._keys = defaultdict(list)
+        self._aliases = {}
+        self._folded = defaultdict(set)
+        self._folded_aliases = defaultdict(set)
+        self._teacher = teacher
+        for name in sorted(self._names):
+            key = match_key(name)
+            self._keys[key].append(name)
+            self._folded[key.translate(HOMOGLYPHS)].add(name)
+        for text, targets in aliases.items():
+            key = match_key(text)
+            if (not key or key in self._aliases or not targets or
+                    len(set(targets)) != len(targets) or not set(targets) <= self._names):
+                raise ValueError(f'Некорректное эталонное соответствие: {text!r}')
+            self._aliases[key] = tuple(targets)
+            self._folded_aliases[key.translate(HOMOGLYPHS)].update(targets)
+
+    def resolve(self, text):
+        if text in self._names:
+            return Match((text,), 'exact')
+        key = match_key(text)
+        formatted = tuple(self._keys.get(key, ()))
+        if len(formatted) == 1:
+            return Match(formatted, 'format')
+        if key in self._aliases:
+            return Match(self._aliases[key], 'alias')
+        if formatted:
+            return Match(formatted, 'format')
+        folded = key.translate(HOMOGLYPHS)
+        for directory in (self._folded, self._folded_aliases):
+            if directory.get(folded):
+                return Match(tuple(sorted(directory[folded])), 'homoglyph')
+        if self._teacher and len(key) >= 7:
+            # One substituted letter in a surname and identical initials.
+            names = tuple(
+                name for candidate, names in self._keys.items()
+                if len(candidate) == len(key) and candidate[-2:] == key[-2:]
+                and sum(a != b for a, b in zip(candidate[:-2], key[:-2])) == 1
+                for name in names
+            )
+            if names:
+                return Match(names, 'surname_typo')
+        return Match((), 'unknown')
+
+
+def select_original(lessons, teacher_ids, subject_ids, subgroup):
+    candidates = [
+        lesson for lesson in lessons
+        if subject_ids.intersection([lesson['subjectId']])
+        and teacher_ids.intersection(lesson['teacherIds'])
+    ]
+    if subgroup is not None:
+        explicit = [
+            lesson for lesson in candidates
+            if (label := lesson['subgroup']) is not None
+            and ''.join(char for char in label if char.isdecimal()) == subgroup
+        ]
+        candidates = explicit or [lesson for lesson in candidates if lesson['subgroup'] is None]
+    return candidates[0] if len(candidates) == 1 else None
