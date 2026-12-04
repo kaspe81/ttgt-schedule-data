@@ -60,19 +60,7 @@ jobs:
           umask 077
           reference=$(mktemp "$RUNNER_TEMP/ttgt-reference.XXXXXX")
           trap 'rm -f -- "$reference"' EXIT
-          python - "$reference" <<'PY'
-          import json, os, sys
-          from pathlib import Path
-          from scripts.prepare_reference import CHUNK_COUNT, restore
-          from scripts.resolve import Reference
-          parts = [os.environ[f'TTGT_REFERENCE_{i}'] for i in range(1, CHUNK_COUNT + 1)]
-          try:
-              payload = restore(parts)
-              Reference(json.loads(payload))
-          except Exception:
-              raise SystemExit('Private reference missing or invalid; inspect the configured secrets.')
-          Path(sys.argv[1]).write_bytes(payload)
-          PY
+          python -m scripts.reference_preflight reference/checksums.json "$reference" | tee -a "$GITHUB_STEP_SUMMARY"
           python -m scripts.update --live --reference "$reference" --state "$RUNNER_TEMP/ttgt-state" |
             tee -a "$GITHUB_STEP_SUMMARY"
       - name: Preserve verified history and source status
