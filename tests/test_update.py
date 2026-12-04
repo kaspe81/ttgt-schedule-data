@@ -142,3 +142,32 @@ class UpdateTests(unittest.TestCase):
         self.directory.joinpath('public', 'replacements', '2026-12-01.json').write_text('{}')
         with self.assertRaisesRegex(RuntimeError, 'history_checksum_mismatch'):
             Publication(self.directory)
+
+    def test_distinguishes_pdf_rows_from_schedule_positions_in_status(self):
+        current = document(
+            row(pair='2', original='', change='Физика 1 п/гр Петров А.А.'),
+            row(pair='2', original='', change='Математика 2 п/гр Смирнова Н.В.',
+                row=2, continuation=True),
+            row(group='К-1-1', original='', change='Физика Неизвестова М.В.', row=3),
+        )
+        self.run_update(current=current)
+        status = self.read('status.json')
+        self.assertEqual(status['recognizedRows'], 3)
+        self.assertEqual(status['recognizedCells'], 2)
+        self.assertEqual(status['resolvedCells'], 1)
+        self.assertEqual(status['reviewRows'], 1)
+        self.assertEqual(status['reviewCount'], 1)
+        self.assertIsNone(self.read('latest.json'))
+
+    def test_issue_in_merged_cell_marks_all_its_rows_as_pending(self):
+        current = document(
+            row(pair='2', original='', change='Физика 1 п/гр Петров А.А.'),
+            row(pair='2', original='', change='Математика 2 п/гр Неизвестова М.В.',
+                row=2, continuation=True),
+        )
+        report, _, _ = self.run_update(current=current)
+        self.assertEqual(report['reviewCount'], 1)
+        self.assertEqual(report['reviewRows'], 2)
+        self.assertEqual(report['recognizedCells'], 1)
+        self.assertEqual(report['resolvedCells'], 0)
+        self.assertEqual(report['issues'][0]['rows'], [1, 2])

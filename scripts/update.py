@@ -10,8 +10,10 @@ from scripts.pdf_table import InvalidDocument, parse_pdf
 from scripts.resolve import Reference, Review, data_bytes, digest, resolve
 
 FORMAT = 1
-PARSER = '1.0.0'
+PARSER = '1.1.0'
 MOSCOW = timezone(timedelta(hours=3))
+EMPTY_COUNTS = dict(recognizedRows=0, recognizedCells=0, resolvedCells=0,
+                    reviewRows=0, reviewCount=0, warningCount=0)
 
 
 def parser_key(reference_payload):
@@ -70,12 +72,12 @@ class Publication:
     def __init__(self, directory):
         self.public = directory / 'public'
         self.state_file = directory / 'source-state.json'
-        self.status = read_json(self.public / 'status.json', {
+        self.status = {
             'formatVersion': FORMAT, 'lastCheckAt': None, 'lastSuccessfulDownloadAt': None,
             'lastDocumentDate': None, 'documentSha256': None, 'parserVersion': PARSER,
-            'processingStatus': 'awaiting_data', 'recognizedRows': 0, 'warningCount': 0,
-            'reviewCount': 0, 'newerUnverifiedDates': [],
-        })
+            'processingStatus': 'awaiting_data', 'newerUnverifiedDates': [],
+            **EMPTY_COUNTS, **read_json(self.public / 'status.json', {}),
+        }
         self.state = read_json(self.state_file, {'failureCount': 0, 'pending': {}})
         self.manifest, self.entries = index(self.public)
 
@@ -132,8 +134,7 @@ def on_source_error(publication, error, now):
     delay = min(360, 30 * 2 ** (min(state['failureCount'], 5) - 1))
     retry = max(now + timedelta(minutes=delay), error.retry_after or now)
     state['nextRequestAt'] = iso(retry)
-    status.update(processingStatus=str(error), nextRequestAt=iso(retry), recognizedRows=0,
-                  warningCount=0, reviewCount=0)
+    status.update(processingStatus=str(error), nextRequestAt=iso(retry), **EMPTY_COUNTS)
 
 
 def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
@@ -166,13 +167,12 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
                'lastModified': response.last_modified or (previous.get('lastModified') if response.content is None else None),
                'parserKey': version, 'parserVersion': PARSER, 'date': None, 'outcome': 'invalid'}
     state['lastDocument'] = current
-    status.update(lastDocumentDate=None, documentSha256=sha, recognizedRows=0, reviewCount=0, warningCount=0)
+    status.update(lastDocumentDate=None, documentSha256=sha, **EMPTY_COUNTS)
     if compatible and sha == previous.get('sha256'):
-        current.update({k: previous[k] for k in ('outcome', 'date', 'rowCount', 'warningCount')})
+        current.update({k: previous[k] for k in ('outcome', 'date', 'counts')})
         previous_date = date.fromisoformat(current['date'])
         outcome = 'stale_document' if previous_date < now.astimezone(MOSCOW).date() else 'unchanged'
-        status.update(lastDocumentDate=current['date'], processingStatus=outcome,
-                      recognizedRows=current['rowCount'], warningCount=current['warningCount'])
+        status.update(lastDocumentDate=current['date'], processingStatus=outcome, **current['counts'])
         publication.save(reference.version)
         return status.copy()
     if response.content is None:
@@ -183,7 +183,6 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
     try:
         document = parser(response.content)
         current['date'] = status['lastDocumentDate'] = str(document.date)
-        status['recognizedRows'] = len(document.rows)
         overrides, issues, warnings = resolve(reference, document)
         current['outcome'] = 'incomplete' if issues else 'verified'
     except (InvalidDocument, Review) as exc:
@@ -205,13 +204,17 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
         state['pending'].pop(day, None)
     if stale and current['outcome'] == 'verified':
         current['outcome'] = 'verified_stale'
-    current.update(rowCount=status['recognizedRows'], warningCount=len(warnings),
-                   review=[{key: issue[key] for key in ('row', 'code') if key in issue} for issue in issues])
-    status.update(processingStatus='stale_document' if stale else current['outcome'],
-                  warningCount=len(warnings), reviewCount=len(issues))
+    rows = document.rows if document else []
+    review_rows = {number for issue in issues if 'row' in issue
+                   for number in issue.get('rows', [issue['row']])}
+    counts = dict(recognizedRows=len(rows),
+                  recognizedCells=sum(not row.get('continuation', False) for row in rows),
+                  resolvedCells=len(overrides), reviewRows=len(review_rows),
+                  reviewCount=len(issues), warningCount=len(warnings))
+    current.update(counts=counts, review=issues)
+    status.update(processingStatus='stale_document' if stale else current['outcome'], **counts)
     publication.save(reference.version)
-    return dict(status, issues=issues, warnings=warnings, rows=document.rows if document else [],
-                resolvedCells=len(overrides))
+    return dict(status, issues=issues, warnings=warnings, rows=rows)
 
 
 def main():
@@ -250,8 +253,8 @@ def main():
             report = run(Publication(Path(isolated)), args.reference.read_bytes(), now, fetcher=local_fetch)
     if args.report:
         write_json(args.report, report)
-    print(json.dumps({key: report[key] for key in ('processingStatus', 'lastDocumentDate', 'recognizedRows',
-                                                  'reviewCount', 'warningCount', 'resolvedCells', 'nextRequestAt')
+    print(json.dumps({key: report[key] for key in ('processingStatus', 'lastDocumentDate',
+                                                  *EMPTY_COUNTS, 'nextRequestAt')
                       if key in report}, ensure_ascii=False))
 
 

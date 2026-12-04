@@ -89,7 +89,9 @@ class Reference:
             if len(catalog) != len(value[field]) or len(set(catalog.values())) != len(catalog):
                 raise ValueError(f'Duplicate reference entity: {kind}')
         self.matchers = {
-            kind: ReferenceMatcher(catalog, value['aliases'].get(kind, {}), teacher=kind == 'teacher')
+            kind: ReferenceMatcher(
+                catalog, value['aliases'].get(kind, {}), teacher=kind == 'teacher', subject=kind == 'subject',
+            )
             for kind, catalog in self.catalog.items()
         }
         original_aliases = value['aliases'].get('originalSubject', {})
@@ -269,6 +271,9 @@ def resolve(reference, document):
             lessons = make_lessons(reference, rows, base[group_id, slot], parent, warnings)
             overrides.append(dict(id=parent, date=str(document.date), groupId=group_id, slot=slot, lessons=lessons))
         except Review as exc:
-            issues.append(dict(code=str(exc), row=rows[0]['row']))
+            issue = dict(code=str(exc), row=rows[0]['row'])
+            if len(rows) > 1:
+                issue['rows'] = [row['row'] for row in rows]
+            issues.append(issue)
     warnings.extend(added_conflicts(base, overrides, dateslots))
     return overrides, issues, warnings

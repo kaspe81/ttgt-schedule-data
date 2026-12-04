@@ -100,3 +100,34 @@ class LocalOfficialTest(unittest.TestCase):
                                 for l in change['lessons']))
         normal_teacher = reference.unique('teacher', 'Дребезов Н.В.')[1]
         self.assertEqual(reference.unique('teacher', 'Дребизов Н.В.')[1], normal_teacher)
+
+    @unittest.skipUnless(all(os.environ.get(key) for key in ('TTGT_TEST_DEC4_PDF', 'TTGT_TEST_REFERENCE')),
+                         'local official fixtures only')
+    def test_dec4_abbreviations_and_split_slot(self):
+        parsed = parse_pdf(Path(os.environ['TTGT_TEST_DEC4_PDF']).read_bytes())
+        reference = Reference(json.loads(Path(os.environ['TTGT_TEST_REFERENCE']).read_bytes()))
+        self.assertEqual(str(parsed.date), '2026-12-04')
+        self.assertEqual(len(parsed.rows), 54)
+        self.assertEqual(sum(not row['continuation'] for row in parsed.rows), 53)
+        updates, issues, _ = resolve(reference, parsed)
+        self.assertEqual(len(updates), 52)
+        self.assertEqual(issues, [dict(code='unknown_teacher', row=50)])
+        first, second = parsed.rows[19:21]
+        self.assertEqual((first['group'], first['change']), (second['group'], second['change']))
+        subject, surname, initials = first['change'].rsplit(' ', 2)
+        suffix = subject.split(' ', 1)[1]
+        subject_id, = [id for name, id in reference.catalog['subject'].items() if name.endswith(suffix)]
+        group_id = reference.catalog['group'][first['group']]
+        teacher_id = reference.catalog['teacher'][f'{surname} {initials}']
+        additions = {update['slot']: update['lessons'] for update in updates if update['groupId'] == group_id}
+        for row in (first, second):
+            lesson, = additions[f"pair:{row['pair']}"]
+            room_id = reference.catalog['room'][row['room']]
+            self.assertEqual((lesson['subjectId'], lesson['teacherIds'], lesson['roomIds']),
+                             (subject_id, [teacher_id], [room_id]))
+        subgroup_row = parsed.rows[22]
+        self.assertTrue(parsed.rows[23]['continuation'])
+        subgroup_slot = next(update for update in updates
+                             if update['groupId'] == reference.catalog['group'][subgroup_row['group']]
+                             and update['slot'] == f"pair:{subgroup_row['pair']}")
+        self.assertEqual([lesson['subgroup'] for lesson in subgroup_slot['lessons']], ['1 п/гр', '2 п/гр'])

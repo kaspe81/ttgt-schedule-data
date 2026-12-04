@@ -1,6 +1,7 @@
 """Resolve a replacement against the baseline directory without inventing entries."""
 from collections import defaultdict
 from dataclasses import dataclass
+import re
 import unicodedata
 
 HOMOGLYPHS = str.maketrans('abcehkmoptxy', 'авсенкмортху')
@@ -11,6 +12,11 @@ def match_key(text):
         char for char in unicodedata.normalize('NFKC', text).casefold()
         if char.isalnum()
     )
+
+
+def words(text):
+    normalized = unicodedata.normalize('NFKC', text).casefold().translate(HOMOGLYPHS)
+    return tuple(re.findall(r'[^\W_]+', normalized))
 
 
 @dataclass(frozen=True)
@@ -24,17 +30,21 @@ class Match:
 
 
 class ReferenceMatcher:
-    def __init__(self, names, aliases, *, teacher=False):
+    def __init__(self, names, aliases, *, teacher=False, subject=False):
         self._names = frozenset(names)
         self._keys = defaultdict(list)
         self._aliases = {}
         self._folded = defaultdict(set)
         self._folded_aliases = defaultdict(set)
         self._teacher = teacher
+        self._subject_suffixes = defaultdict(list)
         for name in sorted(self._names):
             key = match_key(name)
             self._keys[key].append(name)
             self._folded[key.translate(HOMOGLYPHS)].add(name)
+            tokens = words(name) if subject else ()
+            if len(tokens) > 1:
+                self._subject_suffixes[tokens[1:]].append((tokens[0], name))
         for text, targets in aliases.items():
             key = match_key(text)
             if (not key or key in self._aliases or not targets or
@@ -58,6 +68,18 @@ class ReferenceMatcher:
         for directory in (self._folded, self._folded_aliases):
             if directory.get(folded):
                 return Match(tuple(sorted(directory[folded])), 'homoglyph')
+        if self._subject_suffixes:
+            tokens = words(text)
+            # Expand one leading abbreviation only when the rest matches whole words.
+            if (len(tokens) > 1 and len(tokens[0]) >= 3 and tokens[0].isalpha()
+                    and any(len(token) >= 5 and token.isalpha() for token in tokens[1:])):
+                prefix = tokens[0]
+                names = tuple(
+                    name for first, name in self._subject_suffixes.get(tokens[1:], ())
+                    if len(first) > len(prefix) and first.startswith(prefix)
+                )
+                if names:
+                    return Match(names, 'leading_subject_abbreviation')
         if self._teacher and len(key) >= 7:
             # One substituted letter in a surname and identical initials.
             names = tuple(

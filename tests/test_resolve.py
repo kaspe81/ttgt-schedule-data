@@ -2,6 +2,7 @@ import copy
 import unittest
 
 from helpers import document, example_reference, row
+from scripts.matching import ReferenceMatcher
 from scripts.prepare_reference import chunks, restore
 from scripts.resolve import Reference, Review, base_version, data_bytes, resolve
 
@@ -110,3 +111,28 @@ class ResolveTests(unittest.TestCase):
         self.assertNotEqual(base_version(self.value), self.value['baseVersion'])
         with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
             Reference(self.value)
+
+    def test_expands_leading_subject_abbreviation_to_existing_id(self):
+        self.value['subjects'].append(dict(id='s4', name='Прикладная механика (по видам транспорта)'))
+        self.value['baseVersion'] = base_version(self.value)
+        reference = Reference(self.value)
+        updates, issues, _ = resolve(reference, document(row(
+            pair='2', original='', change='Прикл. механика (по видам транспорта) Петров А.А.',
+        )))
+        self.assertEqual(issues, [])
+        self.assertEqual(updates[0]['lessons'][0]['subjectId'], 's4')
+
+    def test_abbreviation_requires_exact_remaining_words_and_one_candidate(self):
+        names = ['Экономический анализ перевозок', 'Эконометрический анализ перевозок']
+        matcher = ReferenceMatcher(names, {}, subject=True)
+        match = matcher.resolve('Эконом. анализ перевозок')
+        self.assertCountEqual(match.candidates, names)
+        self.assertIsNone(match.value)
+        self.assertEqual(matcher.resolve('Эконом. анализ').candidates, ())
+        self.assertEqual(matcher.resolve('Эконом. анализ предприятий').candidates, ())
+        self.assertEqual(matcher.resolve(names[0]).value, names[0])
+
+    def test_abbreviation_never_guesses_an_unknown_teacher(self):
+        _, issues, _ = resolve(self.reference, document(row(change='Физика Смирнова Н.К.')))
+        # Two known names cannot be chosen by similarity or by their assignment.
+        self.assertEqual(issues[0]['code'], 'unknown_teacher')
