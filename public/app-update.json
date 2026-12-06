@@ -1,17 +1,33 @@
 {
   "formatVersion": 1,
-  "version": "1.3.0-rc.8",
-  "build": 18,
+  "version": "1.3.0",
+  "build": 19,
   "packageName": "ru.ttgt.schedule",
-  "channel": "rc",
-  "publishedAt": "2026-12-06T11:49:28Z",
-  "downloadUrl": "https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.3.0-rc.8/TTGT-Schedule-v1.3.0-rc.8.apk",
-  "sizeBytes": 57017923,
-  "sha256": "82b9fcd159c85177da6397913f8dcd266336be0aab77c0c30c7dc01b97eca6bc",
+  "channel": "stable",
+  "publishedAt": "2026-12-06T12:24:02Z",
+  "downloadUrl": "https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.3.0/TTGT-Schedule-v1.3.0.apk",
+  "sizeBytes": 57099907,
+  "sha256": "32622f75d26a7e3d3e795351271d0da47f804fa442caee147590b40766e92c07",
   "minSdk": 24,
   "changelog": [
-    "Локальная диагностика отдельно измеряет время от подтверждения ручной отправки до первой сетевой попытки.",
-    "Повторно проверены автономный запуск, сохранение расписания и проверка обновлений."
+    "Выпущена стабильная версия приложения 1.3.0.",
+    "Диалог обновления сравнивает версии и показывает размер APK. Кнопки скачивания теперь расположены в одном столбце."
   ],
-  "fallbackDownloadUrl": "https://drive.google.com/uc?export=download&id=1YaF-hVyJw94Fb16b_HISaXXGCCb-HR81"
+  "fallbackDownloadUrl": "https://drive.google.com/uc?export=download&id=1FyNuKmT6lZR2jV6JHNrrPVL2Qa4dKcbg",
+  "otherChannel": {
+    "version": "1.3.0-rc.8",
+    "build": 18,
+    "packageName": "ru.ttgt.schedule",
+    "channel": "rc",
+    "publishedAt": "2026-12-06T11:49:28Z",
+    "downloadUrl": "https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.3.0-rc.8/TTGT-Schedule-v1.3.0-rc.8.apk",
+    "sizeBytes": 57017923,
+    "sha256": "82b9fcd159c85177da6397913f8dcd266336be0aab77c0c30c7dc01b97eca6bc",
+    "minSdk": 24,
+    "changelog": [
+      "Локальная диагностика отдельно измеряет время от подтверждения ручной отправки до первой сетевой попытки.",
+      "Повторно проверены автономный запуск, сохранение расписания и проверка обновлений."
+    ],
+    "fallbackDownloadUrl": "https://drive.google.com/uc?export=download&id=1YaF-hVyJw94Fb16b_HISaXXGCCb-HR81"
+  }
 }
