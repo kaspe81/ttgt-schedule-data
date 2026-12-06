@@ -1,19 +1,19 @@
 {
   "formatVersion": 1,
-  "version": "1.3.0",
-  "build": 19,
+  "version": "1.3.1",
+  "build": 20,
   "packageName": "ru.ttgt.schedule",
   "channel": "stable",
-  "publishedAt": "2026-12-06T12:24:02Z",
-  "downloadUrl": "https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.3.0/TTGT-Schedule-v1.3.0.apk",
+  "publishedAt": "2026-12-06T16:44:20Z",
+  "downloadUrl": "https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.3.1/TTGT-Schedule-v1.3.1.apk",
   "sizeBytes": 57099907,
-  "sha256": "32622f75d26a7e3d3e795351271d0da47f804fa442caee147590b40766e92c07",
+  "sha256": "f37be34aec3f4ff50a86ee9f4a067412be27800fef415cc58bd6a67eb9ddc67b",
   "minSdk": 24,
   "changelog": [
-    "Выпущена стабильная версия приложения 1.3.0.",
-    "Диалог обновления сравнивает версии и показывает размер APK. Кнопки скачивания теперь расположены в одном столбце."
+    "При временной недоступности синхронизации сохранённое расписание и настройки остаются доступными.",
+    "Приложение восстанавливает проверку замен после освобождения базы."
   ],
-  "fallbackDownloadUrl": "https://drive.google.com/uc?export=download&id=1FyNuKmT6lZR2jV6JHNrrPVL2Qa4dKcbg",
+  "fallbackDownloadUrl": "https://drive.google.com/uc?export=download&id=1BS2IHHRguROYZ96Q6Az5HyUPoVNvIBgU",
   "otherChannel": {
     "version": "1.3.0-rc.8",
     "build": 18,
