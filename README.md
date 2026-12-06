@@ -95,3 +95,19 @@ GitHub Actions использует UTC. 18 стартов по Москве п�
 1. Проверьте локальный отчёт. Для ошибки в названии добавьте в приватный файл псевдонимов соответствие к существующей записи. Для неоднозначной подгруппы уточните исходные сведения и оставьте запись на проверке до подтверждения.
 2. Если изменилась вёрстка PDF, проверьте границы таблицы и координаты проблемных строк, обновите `scripts/pdf_table.py` и прогоните тесты на двухстраничном синтетическом примере и приватных документах. При выпуске новой логики увеличьте `PARSER` в `scripts/update.py`. Изменение кода, зависимостей или эталона автоматически отключает использование прежних условных заголовков до новой обработки.
 3. Отправьте исправление в `main`, при изменении словаря обновите секреты и повторите разрешённый ручной запуск. При временном сбое Pages запустите `bootstrap` для повторной публикации сохранённого состояния без скачивания PDF.
+
+## APK update metadata
+
+`public/app-update.json` is optional and is owned by the APK publisher in
+`ttgt-state`. It is independent of `public/manifest.json`. The current Pages
+workflow restores the state branch, validates any update manifest and publishes
+the complete public directory. It does not generate or overwrite update data.
+Keep all publication in this workflow. A non-fast-forward state push must fail
+before artifact upload. Refresh state, then rerun, without force-pushing.
+
+After the APK is publicly downloadable and the announcement is approved,
+generate a candidate with `python -m scripts.app_update generate --help` and
+validate it with `python -m scripts.app_update validate <file>`. On top of current
+`ttgt-state`, commit only `public/app-update.json`, then dispatch the existing
+workflow in **bootstrap** mode. To withdraw an announcement, remove just that
+file from current state and run bootstrap. No installed APK is affected.

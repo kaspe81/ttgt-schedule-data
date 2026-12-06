@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 
+from scripts.app_update import validate as validate_app_update
 from scripts.additional_teachers import DIRECTORY_FORMAT, PREFIX, TeacherDirectory
 from scripts.download import SOURCE_URL, SourceError, check_pdf, fetch
 from scripts.pdf_table import InvalidDocument, parse_pdf
@@ -150,7 +151,7 @@ class Publication:
 
 
 def validate_public(public):
-    allowed = {'manifest.json', 'status.json', 'latest.json', 'replacements', TEACHER_FILE}
+    allowed = {'manifest.json', 'status.json', 'latest.json', 'replacements', TEACHER_FILE, 'app-update.json'}
     if any(p.is_symlink() or p.name not in allowed for p in public.iterdir()):
         raise RuntimeError('unexpected_public_payload')
     for name in ('manifest.json', 'status.json', 'latest.json'):
@@ -158,6 +159,11 @@ def validate_public(public):
             raise RuntimeError('missing_public_output')
     if (public / 'replacements').exists() and not (public / 'replacements').is_dir():
         raise RuntimeError('invalid_replacements_directory')
+    update_manifest = public / 'app-update.json'
+    if update_manifest.exists():
+        if not update_manifest.is_file():
+            raise RuntimeError('invalid_app_update_output')
+        validate_app_update(update_manifest)
     _, entries = index(public)
     latest = read_json(public / 'latest.json')
     expected = read_json(public / entries[max(entries)]['path']) if entries else None

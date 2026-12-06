@@ -54,3 +54,51 @@ class HistoryTests(unittest.TestCase):
                              publication.teacher_directory.as_state())
             history('save', worktree)
             self.assertEqual(git('rev-parse', 'HEAD', cwd=worktree), saved_head)
+
+    def test_app_update_survives_render_and_stale_state_push_is_rejected(self):
+        import json
+        from scripts.app_update import PACKAGE, apk_url
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            remote, clone, stale, publisher, replay = (
+                root / name for name in ('remote.git', 'checkout', 'stale', 'publisher', 'replay')
+            )
+
+            def git(*args, cwd=None):
+                return subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True).stdout
+
+            def history(action, directory, check=True):
+                return subprocess.run(['bash', str(HISTORY), action, str(directory)],
+                                      cwd=clone, check=check, capture_output=True)
+
+            git('init', '-q', '--bare', str(remote))
+            git('clone', '-q', str(remote), str(clone))
+            git('-c', 'user.name=Test', '-c', 'user.email=test@example.test',
+                'commit', '--allow-empty', '-m', 'Initial', cwd=clone)
+            history('restore', publisher)
+            Publication(publisher).save()
+            history('save', publisher)
+            history('restore', stale)
+            version = '1.3.0-rc.7'
+            update = publisher / 'public/app-update.json'
+            update.write_text(json.dumps({
+                'formatVersion': 1, 'version': version, 'build': 17,
+                'packageName': PACKAGE, 'channel': 'rc',
+                'publishedAt': '2026-12-06T09:00:00Z', 'downloadUrl': apk_url(version),
+                'sizeBytes': 123, 'sha256': 'a' * 64, 'minSdk': 24, 'changelog': ['Изменение'],
+            }), encoding='utf-8')
+            expected = update.read_bytes()
+            Publication(publisher).save()
+            self.assertEqual(update.read_bytes(), expected)
+            history('save', publisher)
+            Publication(stale).save()
+            self.assertNotEqual(history('save', stale, check=False).returncode, 0)
+            history('restore', replay)
+            Publication(replay).save()
+            self.assertEqual((replay / 'public/app-update.json').read_bytes(), expected)
+            (replay / 'public/app-update.json').unlink()
+            Publication(replay).save()
+            history('save', replay)
+            self.assertFalse((replay / 'public/app-update.json').exists())
+            self.assertNotEqual(history('save', publisher, check=False).returncode, 0)
