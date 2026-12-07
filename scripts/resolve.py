@@ -135,6 +135,11 @@ class Reference:
     def ids(self, kind, text):
         return {self.catalog[kind][name] for name in self.candidates(kind, text)}
 
+    def confirmed_teacher(self, text):
+        match = self.matchers['teacher'].resolve(text)
+        return len(match.candidates) == 1 and match.method in (
+            'exact', 'format', 'homoglyph', 'alias')
+
     def contextual_subject_ids(self, text):
         return {self.catalog['subject'][name]
                 for name in self.matchers['subject'].contextual_candidates(text)}
@@ -204,7 +209,7 @@ def original_ids(reference, base, field):
                 lesson for lesson in base
                 if all(len(ids.intersection(lesson['teacherIds'])) == 1 for ids in teachers)
             ]
-            if not subjects and all(len(ids) == 1 for ids in teachers):
+            if not subjects and all(reference.confirmed_teacher(name) for name in part['teachers']):
                 subjects = reference.contextual_subject_ids(part['subject'])
             target = select_original(possible, set.union(*teachers), subjects, part['subgroup'])
         if target is None or target['id'] in selected:
@@ -249,7 +254,7 @@ def make_lessons(reference, rows, base, parent_id, warnings, semester, group, te
                 # Weak matching requires unambiguous teachers explicitly
                 # present in the sheet, not merely inherited from the old pair.
                 printed_teachers = bool(part['teachers']) and all(
-                    len(reference.ids('teacher', name)) == 1
+                    reference.confirmed_teacher(name)
                     for name in part['teachers'])
                 subject = reference.replacement_subject(
                     part['subject'], semester, group, teachers,
