@@ -12,7 +12,7 @@ from scripts.pdf_table import InvalidDocument, parse_pdf
 from scripts.resolve import Reference, Review, data_bytes, digest, resolve, review_details
 
 FORMAT = 1
-PARSER = '2.0.0'
+PARSER = '2.1.0'
 TEACHER_FILE = 'additional-teachers.json'
 MOSCOW = timezone(timedelta(hours=3))
 EMPTY_COUNTS = dict(recognizedRows=0, recognizedCells=0, resolvedCells=0,
