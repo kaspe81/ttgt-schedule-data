@@ -1,19 +1,20 @@
 {
   "formatVersion": 1,
-  "version": "1.3.1",
-  "build": 20,
+  "version": "1.3.2",
+  "build": 21,
   "packageName": "ru.ttgt.schedule",
   "channel": "stable",
-  "publishedAt": "2026-12-06T16:44:20Z",
-  "downloadUrl": "https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.3.1/TTGT-Schedule-v1.3.1.apk",
-  "sizeBytes": 57099907,
-  "sha256": "f37be34aec3f4ff50a86ee9f4a067412be27800fef415cc58bd6a67eb9ddc67b",
+  "publishedAt": "2026-12-06T17:46:39Z",
+  "downloadUrl": "https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.3.2/TTGT-Schedule-v1.3.2.apk",
+  "sizeBytes": 57362051,
+  "sha256": "929213f38f6648b8756eb8afd9d8405db3a87319dc526d17ca75bdc735abc4c3",
   "minSdk": 24,
   "changelog": [
-    "При временной недоступности синхронизации сохранённое расписание и настройки остаются доступными.",
-    "Приложение восстанавливает проверку замен после освобождения базы."
+    "Добавлена форма сообщения об ошибке с категорией, описанием и предпросмотром технических сведений.",
+    "Подтверждённое сообщение сохраняется для отправки даже без подключения к интернету.",
+    "В журнале диагностики отображаются описание и статус доставки сообщения."
   ],
-  "fallbackDownloadUrl": "https://drive.google.com/uc?export=download&id=1BS2IHHRguROYZ96Q6Az5HyUPoVNvIBgU",
+  "fallbackDownloadUrl": "https://drive.google.com/uc?export=download&id=1kMIaP6X6P5VRtVdeFPRXyhectDcNHnCb",
   "otherChannel": {
     "version": "1.3.0-rc.8",
     "build": 18,
