@@ -1,0 +1,80 @@
+[
+  {
+    "file": "zamena (21).pdf",
+    "sha256": "c54bba7625a0a4663931ee97c496d7ac8ccc29cd7433ef583bb8bfbcaad2cb56",
+    "error": "wrong_weekday",
+    "printed_date": "2024-02-03"
+  },
+  {
+    "file": "zamena (20).pdf",
+    "sha256": "1499598490777fa4564adf7b71aa922974a8d4de99b227c819f51f249b42f45d",
+    "date": "2025-01-20",
+    "week": 2,
+    "rows": 28,
+    "positions": 27,
+    "rows_sha256": "3b495973e2102f6839f0bc5b0064f6a13860efa61ddb5e1655e24cf111d61628"
+  },
+  {
+    "file": "zamena (1).pdf",
+    "sha256": "eddcc1dbaf1314b0ecaa56a9f0443f425a15ce989d65dff4941809c37978e280",
+    "date": "2025-02-19",
+    "week": 2,
+    "rows": 18,
+    "positions": 18,
+    "rows_sha256": "f2853e2be48c4d0ed89b62563db9e4f22ffa2a3266c111b52cd755cf0dfa9996"
+  },
+  {
+    "file": "zamena (2).pdf",
+    "sha256": "ae67362bf5d348e4e48116393f77c8b9fdf6c2b116054c94959bb2203400d035",
+    "date": "2025-02-24",
+    "week": 1,
+    "rows": 16,
+    "positions": 15,
+    "rows_sha256": "ecb251995da802b1ce26410c3d5c96f3fb2f1434b9ac297665c15dc24e46271a"
+  },
+  {
+    "file": "zamena (3).pdf",
+    "sha256": "4d4f858d05fffa947b2437af7d81397cdb3c887ae0d44107bd5ddc74e7c7078d",
+    "date": "2025-03-03",
+    "week": 2,
+    "rows": 30,
+    "positions": 30,
+    "rows_sha256": "794ea823fbfb406281548a62b713bd8992522e1e591da00b42fd949d60aa1bf6"
+  },
+  {
+    "file": "zamena(1).pdf",
+    "sha256": "7276eea62c01c4ecde5f1afecdf627d35dd070b811991b57e2b8ddffb85b4c2e",
+    "date": "2025-10-27",
+    "week": 1,
+    "rows": 28,
+    "positions": 28,
+    "rows_sha256": "5bb032a9d0ccc41d84197a0026ff050197190f7fdb9763c94e8f822331a8ed64"
+  },
+  {
+    "file": "zamena(2).pdf",
+    "sha256": "214857f1c896036369b61858b278cd0fb6c4b4fdd2f9029020e51f7693109504",
+    "date": "2026-12-01",
+    "week": 2,
+    "rows": 52,
+    "positions": 52,
+    "rows_sha256": "4e029cd33acace1a4f34de79f1fea8443d4e34eefd2a687e5164d1c3c48a0db6"
+  },
+  {
+    "file": "zamena(3).pdf",
+    "sha256": "de5d144bbaa90c4215dd3ef20161ac4d730ff47f109191127292ea0d5ed14455",
+    "date": "2026-12-07",
+    "week": 1,
+    "rows": 49,
+    "positions": 48,
+    "rows_sha256": "6f44acddcd27ef0d7dfb9553833e6dee17e903aa9c4ce728c273e36b5eb26b3b"
+  },
+  {
+    "file": "zamena(4).pdf",
+    "sha256": "09ca9470db814ffe86fd43a08b9433da2cc91a9381345550cbfe105b20ace0e9",
+    "date": "2026-12-08",
+    "week": 1,
+    "rows": 39,
+    "positions": 38,
+    "rows_sha256": "1be5f344ed2cb42b00b885d9dc61e5a1abf27a10e2fd87654a0fdc2578b85ca9"
+  }
+]
