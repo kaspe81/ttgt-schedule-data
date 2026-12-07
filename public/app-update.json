@@ -1,20 +1,20 @@
 {
   "formatVersion": 1,
-  "version": "1.3.2",
-  "build": 21,
+  "version": "1.3.3",
+  "build": 22,
   "packageName": "ru.ttgt.schedule",
   "channel": "stable",
-  "publishedAt": "2026-12-06T17:46:39Z",
-  "downloadUrl": "https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.3.2/TTGT-Schedule-v1.3.2.apk",
-  "sizeBytes": 57362051,
-  "sha256": "929213f38f6648b8756eb8afd9d8405db3a87319dc526d17ca75bdc735abc4c3",
+  "publishedAt": "2026-12-07T04:18:19Z",
+  "downloadUrl": "https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.3.3/TTGT-Schedule-v1.3.3.apk",
+  "sizeBytes": 57378431,
+  "sha256": "eb657466070f619baae43c59d07740dd1ba78d6fcb16ad1118ed7849727a5cc2",
   "minSdk": 24,
   "changelog": [
-    "Добавлена форма сообщения об ошибке с категорией, описанием и предпросмотром технических сведений.",
-    "Подтверждённое сообщение сохраняется для отправки даже без подключения к интернету.",
-    "В журнале диагностики отображаются описание и статус доставки сообщения."
+    "Приложение и фоновые задачи согласуют доступ к SQLite.",
+    "Изменения настроек сохраняются для повторной записи, если база занята.",
+    "Фоновая синхронизация может отложить проверку при временной блокировке."
   ],
-  "fallbackDownloadUrl": "https://drive.google.com/uc?export=download&id=1kMIaP6X6P5VRtVdeFPRXyhectDcNHnCb",
+  "fallbackDownloadUrl": "https://drive.google.com/uc?export=download&id=1LsN1HRn-btBiFPTBZNLJRC0HnGTaS_2k",
   "otherChannel": {
     "version": "1.3.0-rc.8",
     "build": 18,
