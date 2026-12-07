@@ -112,6 +112,13 @@ class ReferenceMatcher:
             if directory.get(folded):
                 return Match(tuple(sorted(directory[folded])), 'homoglyph')
         if self._subject_words:
+            # Verified wording in the 2026-12-08 replacement sheet (В-2-1, pair 3).
+            # Only resolve to an existing canonical subject; never relax the
+            # general abbreviation matcher or override the reference aliases.
+            if key == match_key('Ин яз в проф деятельн'):
+                targets = tuple(self._keys.get(match_key('Иностранный язык в проф.деятельности'), ()))
+                if targets:
+                    return Match(targets, 'verified_subject_alias')
             units = abbreviation_units(text)
             names = tuple(name for name, tokens in self._subject_words.items()
                           if matches_abbreviation(units, tokens))

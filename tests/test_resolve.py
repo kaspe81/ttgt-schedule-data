@@ -122,6 +122,32 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(issues, [])
         self.assertEqual(updates[0]['lessons'][0]['subjectId'], 's4')
 
+    def test_verified_professional_language_abbreviation(self):
+        canonical = 'Иностранный язык в проф.деятельности'
+        self.value['subjects'].append(dict(id='s4', name=canonical))
+        self.value['baseVersion'] = base_version(self.value)
+        reference = Reference(self.value)
+        updates, issues, _ = resolve(reference, document(row(
+            pair='2', original='', change='Ин яз в проф деятельн Петров А.А.', room='101',
+        )))
+        self.assertEqual(issues, [])
+        self.assertEqual(updates[0]['lessons'][0]['subjectId'], 's4')
+        self.assertEqual(updates[0]['lessons'][0]['teacherIds'], ['t1'])
+        self.assertEqual(updates[0]['lessons'][0]['roomIds'], ['r1'])
+        self.assertEqual(reference.matchers['subject'].resolve('Ин яз в проф деятельн').method,
+                         'verified_subject_alias')
+
+    def test_verified_alias_never_invents_missing_subject_or_guesses_other_shortening(self):
+        printed = 'Ин яз в проф деятельн'
+        canonical = 'Иностранный язык в проф.деятельности'
+        self.assertEqual(ReferenceMatcher(['Иностранный язык'], {}, subject=True).resolve(printed).candidates, ())
+        matcher = ReferenceMatcher([canonical], {}, subject=True)
+        self.assertEqual(matcher.resolve('Ин яз в проф дисциплин').candidates, ())
+        self.assertEqual(ReferenceMatcher([printed], {}).resolve(printed).method, 'exact')
+        explicit = ReferenceMatcher([canonical, 'Иностранный язык'],
+                                    {printed: ['Иностранный язык']}, subject=True)
+        self.assertEqual(explicit.resolve(printed).value, 'Иностранный язык')
+
     def test_abbreviation_requires_exact_remaining_words_and_one_candidate(self):
         names = ['Экономический анализ перевозок', 'Эконометрический анализ перевозок']
         matcher = ReferenceMatcher(names, {}, subject=True)
