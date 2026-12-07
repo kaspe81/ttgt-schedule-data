@@ -61,6 +61,26 @@ def matches_abbreviation(units, target):
 
     return len(units) >= 2 and aligned(0, 0, False)
 
+# The weaker matcher is deliberately separate from resolve(): callers must
+# independently confirm the result against the timetable and printed teacher.
+FUNCTION_WORDS = frozenset('в во на и по с со к ко от до для из за о об у над под при без'.split())
+
+
+def matches_contextual_abbreviation(printed, target):
+    if len(printed) != len(target):
+        return False
+    informative = [short for short, full in zip(printed, target, strict=True)
+                   if full not in FUNCTION_WORDS]
+    # At least three informative words, ten printed characters and one
+    # substantial anchor (a prefix is enough here). No dropped/reordered words.
+    if len(informative) < 3 or sum(map(len, informative)) < 10 or max(map(len, informative)) < 4:
+        return False
+    return all(short == full or (
+        full not in FUNCTION_WORDS and short not in FUNCTION_WORDS
+        and len(short) >= 2 and short.isalpha() and full.isalpha()
+        and full.startswith(short)
+    ) for short, full in zip(printed, target, strict=True))
+
 
 @dataclass(frozen=True)
 class Match:
@@ -95,6 +115,11 @@ class ReferenceMatcher:
                 raise ValueError(f'Некорректное эталонное соответствие: {text!r}')
             self._aliases[key] = tuple(targets)
             self._folded_aliases[key.translate(HOMOGLYPHS)].update(targets)
+
+    def contextual_candidates(self, text):
+        printed = words(text)
+        return tuple(name for name, tokens in self._subject_words.items()
+                     if matches_contextual_abbreviation(printed, tokens))
 
     def resolve(self, text):
         if text in self._names:
