@@ -9,10 +9,10 @@ from scripts.app_update import validate as validate_app_update
 from scripts.additional_teachers import DIRECTORY_FORMAT, PREFIX, TeacherDirectory
 from scripts.download import SOURCE_URL, SourceError, check_pdf, fetch
 from scripts.pdf_table import InvalidDocument, parse_pdf
-from scripts.resolve import Reference, Review, data_bytes, digest, resolve
+from scripts.resolve import Reference, Review, data_bytes, digest, resolve, review_details
 
 FORMAT = 1
-PARSER = '1.3.0'
+PARSER = '2.0.0'
 TEACHER_FILE = 'additional-teachers.json'
 MOSCOW = timezone(timedelta(hours=3))
 EMPTY_COUNTS = dict(recognizedRows=0, recognizedCells=0, resolvedCells=0,
@@ -271,6 +271,7 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
     status.update(processingStatus='stale_document' if stale else current['outcome'], **counts)
     publication.save(reference.version)
     return dict(status, issues=issues, warnings=warnings, rows=rows,
+                reviewDetails=review_details(reference, rows, issues),
                 additionalTeachers=teacher_directory.public_records(additional_ids(overrides)))
 
 

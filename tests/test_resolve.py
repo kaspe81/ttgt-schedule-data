@@ -202,6 +202,70 @@ class ResolveTests(unittest.TestCase):
         with self.assertRaisesRegex(Review, 'ambiguous_subject'):
             reference.replacement_subject('Наука', '2026', 'g2', ['t1'])
 
+    def contextual_reference(self, *, ambiguous=False):
+        titles = ['Технология механического производства строительных материалов',
+                  'Технология механического проектирования строительных материалов']
+        for i, title in enumerate(titles):
+            self.value['subjects'].append(dict(id=f'context{i}', name=title))
+        slot = next(s for s in self.value['baseSlots']
+                    if s['groupId'] == 'g1' and s['weekday'] == 1 and s['slot'] == 'pair:2')
+        slot['lessons'] = [lesson('context-lesson', subject='context0', teacher='t1')]
+        if ambiguous:
+            slot['lessons'].append(lesson('context-other', subject='context1', teacher='t1'))
+        self.value['baseVersion'] = base_version(self.value)
+        return Reference(self.value)
+
+    def test_all_words_shortened_with_independent_group_teacher_context(self):
+        reference = self.contextual_reference()
+        text = 'Техн мех про строит матер'
+        self.assertEqual(reference.matchers['subject'].resolve(text).candidates, ())
+        self.assertEqual(len(reference.matchers['subject'].contextual_candidates(text)), 2)
+        updates, issues, _ = resolve(reference, document(row(
+            pair='2', original='', change=text + ' Петров А.А.', room='101')))
+        self.assertEqual(issues, [])
+        self.assertEqual(updates[0]['lessons'][0]['subjectId'], 'context0')
+
+    def test_weak_match_without_context_or_with_ambiguity_is_not_published(self):
+        reference = self.contextual_reference()
+        text = 'Техн мех про строит матер'
+        for change in (text + ' Смирнова Н.В.', text):
+            _, issues, _ = resolve(reference, document(row(pair='2', original='', change=change)))
+            self.assertTrue(issues)
+        _, issues, _ = resolve(reference, document(row(
+            group='К-1-1', pair='2', original='', change=text + ' Петров А.А.')))
+        self.assertEqual(issues[0]['code'], 'unconfirmed_subject')
+        # Separate context with both subjects taught by the same teacher.
+        slot = next(s for s in self.value['baseSlots']
+                    if s['groupId'] == 'g1' and s['weekday'] == 1 and s['slot'] == 'pair:2')
+        slot['lessons'].append(lesson('context-other', subject='context1', teacher='t1'))
+        self.value['baseVersion'] = base_version(self.value)
+        _, issues, _ = resolve(Reference(self.value), document(row(
+            pair='2', original='', change=text + ' Петров А.А.')))
+        self.assertEqual(issues[0]['code'], 'ambiguous_subject')
+
+    def test_weak_matching_requires_complete_ordered_words_and_enough_evidence(self):
+        matcher = self.contextual_reference().matchers['subject']
+        for printed in ('Техн мех про матер', 'Техн про мех строит матер',
+                        'Те ме пр ст ма', 'Техн мех про строит детали'):
+            self.assertEqual(matcher.contextual_candidates(printed), (), printed)
+        self.assertEqual(ReferenceMatcher(['Иностранный язык в профессиональной деятельности'], {},
+                                          subject=True).contextual_candidates('Ин яз в проф деятельн'),
+                         ('Иностранный язык в профессиональной деятельности',))
+
+    def test_weak_original_cancellation_requires_printed_teacher_and_unique_cell(self):
+        reference = self.contextual_reference()
+        text = 'Техн мех про строит матер'
+        # Monday is used for the independently known original slot.
+        updates, issues, _ = resolve(reference, document(row(
+            pair='2', original=text + ' Петров А.А.', change='снят'),
+            day='2026-11-30'))
+        self.assertEqual(issues, [])
+        self.assertEqual(updates[0]['lessons'], [])
+        for original in (text, text + ' Смирнова Н.В.'):
+            _, issues, _ = resolve(reference, document(row(pair='2', original=original,
+                                                          change='снят'), day='2026-11-30'))
+            self.assertTrue(issues)
+
     def test_exact_subject_without_teacher_requires_single_original_lesson(self):
         change = document(row(original='История', change='История Смирнова М.В.'))
         _, issues, _ = resolve(self.reference, change)

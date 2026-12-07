@@ -135,8 +135,23 @@ class Reference:
     def ids(self, kind, text):
         return {self.catalog[kind][name] for name in self.candidates(kind, text)}
 
-    def replacement_subject(self, text, semester, group, teachers):
+    def contextual_subject_ids(self, text):
+        return {self.catalog['subject'][name]
+                for name in self.matchers['subject'].contextual_candidates(text)}
+
+    def replacement_subject(self, text, semester, group, teachers, *, printed_teachers=False):
         candidates = self.ids('subject', text)
+        if not candidates and printed_teachers and teachers:
+            # A shortened title without a long exact word is only eligible
+            # when the actual group studies it with every printed teacher.
+            # Do not infer a subject from the teacher alone or from similarity.
+            weak = self.contextual_subject_ids(text)
+            supported = weak.intersection(
+                *(self.group_teacher_subjects[semester, group, t] for t in teachers))
+            if len(supported) == 1:
+                return next(iter(supported))
+            if weak:
+                raise Review('ambiguous_subject' if len(supported) > 1 else 'unconfirmed_subject')
         if len(candidates) > 1 and teachers:
             studied = candidates & self.group_subjects[semester, group]
             in_group = studied.intersection(*(self.group_teacher_subjects[semester, group, t] for t in teachers))
@@ -189,6 +204,8 @@ def original_ids(reference, base, field):
                 lesson for lesson in base
                 if all(len(ids.intersection(lesson['teacherIds'])) == 1 for ids in teachers)
             ]
+            if not subjects and all(len(ids) == 1 for ids in teachers):
+                subjects = reference.contextual_subject_ids(part['subject'])
             target = select_original(possible, set.union(*teachers), subjects, part['subgroup'])
         if target is None or target['id'] in selected:
             raise Review('original_not_uniquely_identified')
@@ -229,7 +246,14 @@ def make_lessons(reference, rows, base, parent_id, warnings, semester, group, te
             else:
                 teachers = prior['teacherIds'] if prior else []
             if part['subject']:
-                subject = reference.replacement_subject(part['subject'], semester, group, teachers)
+                # Weak matching requires unambiguous teachers explicitly
+                # present in the sheet, not merely inherited from the old pair.
+                printed_teachers = bool(part['teachers']) and all(
+                    len(reference.ids('teacher', name)) == 1
+                    for name in part['teachers'])
+                subject = reference.replacement_subject(
+                    part['subject'], semester, group, teachers,
+                    printed_teachers=printed_teachers)
             else:
                 subject = prior['subjectId'] if prior else None
             if not subject or not teachers or len(teachers) != len(set(teachers)):
@@ -262,6 +286,40 @@ def make_lessons(reference, rows, base, parent_id, warnings, semester, group, te
             signature = digest(data_bytes(lesson))[:20]
             replacement.append(dict(lesson, id=f'{parent_id}:lesson:{signature}:1'))
     return preserved + replacement
+
+
+def review_details(reference, rows, issues):
+    """Bounded snippets of the public sheet, never private timetable cells."""
+    by_number = {row['row']: row for row in rows}
+    details = []
+    for issue in issues[:100]:
+        numbers = issue.get('rows', [issue.get('row')])
+        for number in numbers[:10]:
+            row = by_number.get(number)
+            if row is None:
+                continue
+            item = dict(row=number, group=row['group'], pair=row['pair'],
+                        code=issue['code'], subjects=[])
+            if issue['code'] in ('unknown_subject', 'ambiguous_subject',
+                                 'unconfirmed_subject', 'original_not_uniquely_identified'):
+                for field in ('original', 'change'):
+                    if CANCEL.fullmatch(row[field]):
+                        continue
+                    try:
+                        parsed = parts(row[field], reference)
+                    except Review:
+                        continue
+                    for part in parsed[:10]:
+                        printed = part['subject']
+                        if not printed:
+                            continue
+                        matcher = reference.matchers['subject']
+                        match = matcher.resolve(printed)
+                        names = match.candidates or matcher.contextual_candidates(printed)
+                        item['subjects'].append(dict(field=field, printed=printed[:250],
+                                                     candidates=list(names[:10])))
+            details.append(item)
+    return details
 
 
 def added_conflicts(base, overrides, dateslots):

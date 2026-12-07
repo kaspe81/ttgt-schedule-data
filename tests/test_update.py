@@ -117,6 +117,17 @@ class UpdateTests(unittest.TestCase):
         self.run_update(b'rev3', now=NOW + timedelta(minutes=20))
         self.assertEqual(self.read('status.json')['newerUnverifiedDates'], [])
 
+    def test_review_report_describes_public_row_without_changing_persisted_state(self):
+        report, _, _ = self.run_update(current=document(row(
+            pair='2', original='', change='Неизвестный предмет Петров А.А.', room='101')))
+        self.assertEqual(report['issues'], [dict(code='unknown_subject', row=1)])
+        self.assertEqual(report['reviewDetails'], [dict(
+            row=1, group='А-1-1', pair='2', code='unknown_subject',
+            subjects=[dict(field='change', printed='Неизвестный предмет', candidates=[])])])
+        state = read_json(self.directory / 'source-state.json')
+        self.assertNotIn('reviewDetails', state['lastDocument'])
+        self.assertIsNone(self.read('latest.json'))
+
     def test_unknown_structure_does_not_publish_and_keeps_known_date(self):
         self.run_update()
         before = self.read('latest.json')
