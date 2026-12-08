@@ -34,3 +34,14 @@ The server calendar is a separate `week-calendar.json` metadata file generated f
 ## Client-facing academic period timeline
 
 The normal publication produces `academic-periods.json`, a compact, versioned projection of the annual plan. The exact client contract is in [academic-periods.md](academic-periods.md). All 77 group calendars are available, even when a group has no lesson base. This does not publish second-semester lessons, change the existing baseVersion, or modify Android. The projection is checked against the source calendar before every publication.
+
+## 0.4 — versioned baseline snapshot, staging only
+
+The approved first-semester baseline is staged as a canonical JSON reference-compatible payload containing formatVersion and the existing seven reference fields (groups, subjects, teachers, rooms, semesters, bellProfiles, baseSlots). It preserves the exact Android baseVersion and original lesson/entity IDs, bell profiles and term bounds. This is not a new semester, not an arbitrary complete Flutter seed schema, and not a production reference-secret rotation. The artifact includes a content-addressed seed file and a separate manifest with its byte length, SHA-256, baseVersion, coverage and PDF/APK provenance. Private aliases, secrets, raw PDFs and unrelated APK metadata are excluded.
+
+```sh
+python -m scripts.semester_snapshot build --candidate /private/candidate.json --apk /path/fixture.apk --output /private/new-snapshot
+python -m scripts.semester_snapshot verify /private/new-snapshot
+```
+
+The builder requires the pinned APK, all four approved PDF hashes and matching semantic cells, exact canonical IDs, complete pair grid and zero unresolved records. It rejects changed PDFs even when the extracted lessons match, new academic periods, missing cells and invalid or altered base checksums. The staging directory is verified before moving into place and existing destinations are not reused. Verification requires canonical serialization, a strictly derived manifest and exact file inventory. This stage uses the existing regression download, no additional official-site requests. CI uploads only the two verified snapshot files as a seven-day Actions artifact; no Pages publication, automatic activation, rollback registry or Android integration yet. Before activating new snapshots, implement version-scoped replacement references and coordinated rollback. New or changed data must never silently become the approved baseline.
