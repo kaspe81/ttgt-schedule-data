@@ -22,3 +22,13 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn(f"vars.{gate} == 'true'", yaml)
         self.assertIn("github.ref == 'refs/heads/main'", yaml)
         self.assertIn('cancel-in-progress: false', yaml)
+
+    def test_semester_operations_are_manual_and_use_existing_publication_lock(self):
+        yaml = CONFIG.read_text()
+        for mode in ('semester-publish', 'semester-rollback'):
+            self.assertIn(f"if: github.event_name == 'workflow_dispatch' && inputs.mode == '{mode}'", yaml)
+        self.assertIn('group: ttgt-replacements-pages', yaml)
+        self.assertLess(yaml.index('name: Restore persisted history'), yaml.index('name: Activate approved baseline'))
+        self.assertLess(yaml.index('name: Withdraw server semester'), yaml.index('name: Preserve verified history'))
+        self.assertIn('python -m scripts.semester_registry publish', yaml)
+        self.assertIn('python -m scripts.semester_registry rollback', yaml)
