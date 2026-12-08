@@ -31,7 +31,7 @@ class UpdateTests(unittest.TestCase):
         publication = Publication(self.directory)
         publication.save()
         calendar = self.read('week-calendar.json')
-        self.assertEqual(calendar['through'], '2027-05-31')
+        self.assertEqual(calendar['through'], '2027-08-31')
         self.assertEqual(calendar['scope'], 'allGroups')
         self.assertFalse(calendar['scheduleIncluded'])
         annual = self.read('academic-calendar.json')

@@ -73,16 +73,17 @@ class TransitionTests(unittest.TestCase):
     def inputs(self):
         return (self.c,self.parent,self.decisions,self.annual,self.parity)
 
-    def test_build_preserves_parent_and_caps_parity(self):
+    def test_build_preserves_parent_and_covers_all_theory_periods(self):
         before = copy.deepcopy(self.parent)
         p, _ = plan(*self.inputs())
         self.assertEqual(p['regularGroups'],75)
         self.assertEqual(p['proposedTerm']['from'],'2027-01-12')
-        self.assertEqual(p['proposedTerm']['through'],'2027-05-31')
+        self.assertEqual(p['proposedTerm']['through'],'2027-06-28')
+        self.assertEqual(p['parityThrough'],'2027-08-31')
         self.assertEqual(p['plannedThrough'],'2027-06-28')
         self.assertEqual(p['groupCoverage']['А-4-1'],[{'from':'2027-01-12','through':'2027-03-01'}])
         self.assertEqual(p['groupCoverage']['П-4-1'],[{'from':'2027-01-12','through':'2027-04-05'}])
-        self.assertIn('Р-2-1',p['beyondParity'])
+        self.assertEqual(p['beyondParity'], {})
         self.assertEqual(set(p['calendarOnlyGroups']),{'ЭС-4-1','СП-4-1'})
         a = term_approval(p)
         result = build(*self.inputs(),a)
@@ -97,6 +98,13 @@ class TransitionTests(unittest.TestCase):
         self.assertEqual(verify(result,*self.inputs(),a),result['manifest'])
         self.assertEqual(result,build(*self.inputs(),a))
         self.assertEqual(len([s for s in seed['baseSlots'] if s['semesterId']==TERM and s['slot']=='classHour']),150)
+
+    def test_shorter_parity_still_caps_coverage(self):
+        self.parity['through'] = '2027-05-31'
+        p, _ = plan(*self.inputs())
+        self.assertEqual(p['proposedTerm']['through'], '2027-05-31')
+        self.assertEqual(p['plannedThrough'], '2027-06-28')
+        self.assertIn('Р-2-1', p['beyondParity'])
 
     def test_missing_group_not_silently_removed(self):
         doc=self.c['courses'][0]
@@ -123,7 +131,7 @@ class TransitionTests(unittest.TestCase):
         with self.assertRaisesRegex(SemesterPDFError,'term approval'):
             build(*self.inputs(),dict(a,confirmExistingBellProfile=False))
         result=build(*self.inputs(),a)
-        result['seed']['semesters'][-1]['through']='2027-06-28'
+        result['seed']['semesters'][-1]['through']='2027-08-31'
         with self.assertRaisesRegex(SemesterPDFError,'differs'):
             verify(result,*self.inputs(),a)
 
