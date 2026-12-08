@@ -339,6 +339,7 @@ def review_details(reference, rows, issues):
                         code=issue['code'], subjects=[])
             if issue['code'] == 'original_pair_mismatch':
                 item['candidatePairs'] = issue['candidatePairs']
+                item['rowSha256'] = digest(data_bytes(row))
             if issue['code'] in ('unknown_subject', 'ambiguous_subject',
                                  'unconfirmed_subject', 'original_not_uniquely_identified', 'original_pair_mismatch'):
                 for field in ('original', 'change'):

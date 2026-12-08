@@ -9,6 +9,7 @@ from scripts.app_update import validate as validate_app_update
 from scripts.additional_teachers import DIRECTORY_FORMAT, PREFIX, TeacherDirectory
 from scripts.download import SOURCE_URL, SourceError, check_pdf, fetch
 from scripts.pdf_table import InvalidDocument, parse_pdf
+from scripts.replacement_approvals import apply as apply_approvals, load as load_approvals
 from scripts.resolve import Reference, Review, data_bytes, digest, resolve, review_details
 from scripts.semester_calendar import CALENDAR_FILE, load_calendar
 from scripts.academic_calendar import CALENDAR_FILE as ACADEMIC_FILE, load as load_academic
@@ -16,18 +17,19 @@ from scripts.academic_periods import PERIODS_FILE, build as build_periods, valid
 from scripts.semester_registry import DIRECTORY as SEMESTER_DIRECTORY, validate_registry
 
 FORMAT = 1
-PARSER = '2.1.2'
+PARSER = '2.1.3'
 TEACHER_FILE = 'additional-teachers.json'
 MOSCOW = timezone(timedelta(hours=3))
 EMPTY_COUNTS = dict(recognizedRows=0, recognizedCells=0, resolvedCells=0,
                     reviewRows=0, reviewCount=0, warningCount=0)
 
 
-def parser_key(reference_payload, merges):
+def parser_key(reference_payload, merges, approvals=None):
     hasher = bytearray(reference_payload)
     hasher.extend(data_bytes(merges))
+    hasher.extend(data_bytes(approvals if approvals is not None else load_approvals()))
     for name in ('download.py', 'pdf_table.py', 'pdf_visibility.py', 'matching.py', 'additional_teachers.py',
-                 'resolve.py', 'update.py'):
+                 'resolve.py', 'update.py', 'replacement_approvals.py'):
         hasher.extend(Path(__file__).with_name(name).read_bytes())
     hasher.extend(Path(__file__).parent.parent.joinpath('requirements.txt').read_bytes())
     return f'{PARSER}:{digest(hasher)}'
@@ -205,14 +207,15 @@ def on_source_error(publication, error, now):
     status.update(processingStatus=str(error), nextRequestAt=iso(retry), **EMPTY_COUNTS)
 
 
-def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
+def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf, *, approvals=None):
+    approvals = load_approvals() if approvals is None else approvals
     state, status = publication.state, publication.status
     reference = Reference(json.loads(reference_payload))
     teacher_directory = TeacherDirectory(publication.teacher_directory.as_state())
     teacher_directory.validate_targets(reference)
     merges = {record['id']: record['mergedInto'] for record in teacher_directory.public_records()
               if 'mergedInto' in record}
-    version = parser_key(reference_payload, merges)
+    version = parser_key(reference_payload, merges, approvals)
     if state.get('nextRequestAt') and now < datetime.fromisoformat(state['nextRequestAt']):
         publication.save()
         return {'processingStatus': 'backoff', 'nextRequestAt': state['nextRequestAt']}
@@ -251,6 +254,7 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
         raise RuntimeError('unsolicited_not_modified')
 
     document = None
+    applied_approvals = []
     issues, warnings, overrides = [], [], []
     try:
         document = parser(response.content)
@@ -260,6 +264,7 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
             source = dict(date=str(document.date), url=SOURCE_URL, sha256=sha, page=row['page'], row=row['row'])
             return teacher_directory.replacement_id(reference, name, printed, source)
 
+        document, applied_approvals = apply_approvals(reference, document, sha, approvals)
         overrides, issues, warnings = resolve(reference, document, teacher_from_sheet)
         current['outcome'] = 'incomplete' if issues else 'verified'
     except (InvalidDocument, Review) as exc:
@@ -293,10 +298,13 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf):
                   resolvedCells=len(overrides), reviewRows=len(review_rows),
                   reviewCount=len(issues), warningCount=len(warnings))
     current.update(counts=counts, review=issues)
+    if applied_approvals:
+        current['appliedApprovals'] = applied_approvals
     status.update(processingStatus='stale_document' if stale else current['outcome'], **counts)
     publication.save(reference.version)
     return dict(status, issues=issues, warnings=warnings, rows=rows,
                 reviewDetails=review_details(reference, rows, issues),
+                appliedApprovals=applied_approvals, approvalBaseVersion=reference.version,
                 additionalTeachers=teacher_directory.public_records(additional_ids(overrides)))
 
 

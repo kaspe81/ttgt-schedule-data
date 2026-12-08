@@ -42,6 +42,10 @@ def issue_for(report):
             if labels:
                 lines.append('    Возможные номера пар в основной базе: ' + ', '.join(labels))
                 lines.append('    Требуется подтверждение; номер пары автоматически не изменён.')
+                if re.fullmatch(r'[0-9a-f]{64}', str(item.get('rowSha256', ''))):
+                    lines.append('    SHA-256 строки: ' + item['rowSha256'])
+                if re.fullmatch(r'sha256:[0-9a-f]{64}', str(report.get('approvalBaseVersion', ''))):
+                    lines.append('    Версия основной базы: ' + report['approvalBaseVersion'])
         for subject in item.get('subjects', [])[:20]:
             lines.append('    ' + safe(subject.get('field', ''), 10)
                          + ': ' + safe(subject.get('printed', '')))
