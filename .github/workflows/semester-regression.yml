@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'scripts/semester_pdf.py'
+      - 'scripts/semester_source.py'
+      - 'tests/test_semester_source.py'
       - 'scripts/verify_semester_fixture.py'
       - 'tests/test_semester_pdf.py'
       - 'tests/fixtures/semester_cases.json'
@@ -27,3 +29,17 @@ jobs:
       - run: |
           curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --max-time 180 --max-filesize 57378431 --output "$RUNNER_TEMP/fixture.apk" https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.3.3/TTGT-Schedule-v1.3.3.apk
           python -m scripts.verify_semester_fixture --apk "$RUNNER_TEMP/fixture.apk"
+
+  verify-official-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -p test_semester_source.py -v
+      - run: python -m scripts.semester_source
