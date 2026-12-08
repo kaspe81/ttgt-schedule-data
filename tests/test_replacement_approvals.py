@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock
 
 from helpers import document, row
-from test_dec9_replacements import Dec9Tests
+import test_dec9_replacements
 from scripts.download import Response
 from scripts.replacement_approvals import apply, row_hash, validate
 from scripts.resolve import Review, data_bytes, digest
@@ -18,7 +18,7 @@ SHA = digest(b'pdf-one')
 
 class ApprovalTests(unittest.TestCase):
     def setUp(self):
-        self.reference,self.value = Dec9Tests().reference()
+        self.reference,self.value = test_dec9_replacements.Dec9Tests().reference()
         self.document = document(row(group='А-4-1',pair='1',
             original='Физическая культура Тищенко С.Н.',row=32),
             day='2026-12-09',week=1)
@@ -105,3 +105,16 @@ class ApprovalTests(unittest.TestCase):
         self.assertEqual(result['processingStatus'],'invalid')
         self.assertEqual(result['issues'],[dict(code='manual_approval_target_mismatch')])
         self.assertIsNone(read_json(self.state/'public/latest.json'))
+
+    def test_unchanged_response_keeps_approval_audit(self):
+        run(Publication(self.state),data_bytes(self.value),NOW,
+            Mock(return_value=Response(b'pdf-one','"tag"',None)),
+            Mock(return_value=self.document),approvals=self.approvals)
+        parser = Mock()
+        result = run(Publication(self.state),data_bytes(self.value),NOW,
+            Mock(return_value=Response(None,'"tag"',None)),
+            parser,approvals=self.approvals)
+        self.assertEqual(result['processingStatus'],'unchanged')
+        parser.assert_not_called()
+        self.assertEqual(read_json(self.state/'source-state.json')['lastDocument']['appliedApprovals'],
+                         self.approvals['approvals'])

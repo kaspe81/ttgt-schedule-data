@@ -245,6 +245,8 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf, *,
     status.update(lastDocumentDate=None, documentSha256=sha, **EMPTY_COUNTS)
     if compatible and sha == previous.get('sha256'):
         current.update({k: previous[k] for k in ('outcome', 'date', 'counts')})
+        if 'appliedApprovals' in previous:
+            current['appliedApprovals'] = previous['appliedApprovals']
         previous_date = date.fromisoformat(current['date'])
         outcome = 'stale_document' if previous_date < now.astimezone(MOSCOW).date() else 'unchanged'
         status.update(lastDocumentDate=current['date'], processingStatus=outcome, **current['counts'])
