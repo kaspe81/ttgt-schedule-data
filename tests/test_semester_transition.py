@@ -52,6 +52,8 @@ def term_approval(p):
 class TransitionTests(unittest.TestCase):
     def setUp(self):
         _, self.parent = fixture()
+        for i, slot in enumerate(self.parent['baseSlots']):
+            slot['id'] = f'old-cell-{i}'
         self.parent['subjects'].append(dict(id='class',name='Классный час'))
         self.parent['semesters'][0].update({'from':'2026-11-23','through':'2026-12-28',
                                             'firstWeekMonday':'2026-11-23'})
