@@ -98,6 +98,19 @@ def extract_rows(table, columns):
 
 
 
+def is_footer_page(page):
+    """Recognize only the standard dispatcher footer, never arbitrary tableless pages."""
+    if page.images:
+        return False
+    text = tidy(page.extract_text()).casefold()
+    return bool(re.fullmatch(
+        r'диспетчер\s+[а-яё]\.\s*[а-яё]\.\s*[а-яё]+(?:-[а-яё]+)*'
+        r'(?:\s+замены есть на сайте (?:www\.)?ttgt\.org в разделе студентам'
+        r'\s+выставляется в 15[.:]00)?\.?',
+        text,
+    ))
+
+
 def parse_pdf(content):
     document_date = None
     try:
@@ -113,6 +126,10 @@ def parse_pdf(content):
                 if not page.chars:
                     raise InvalidDocument('missing_text_layer')
                 tables = page.find_tables()
+                if (not tables and page.page_number == len(pdf.pages) and rows
+                        and not footer_found and not clipped_tail_group and is_footer_page(page)):
+                    footer_found = True
+                    continue
                 if len(tables) != 1:
                     raise InvalidDocument('unrecognized_table_layout')
                 table = tables[0]

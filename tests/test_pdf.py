@@ -3,11 +3,15 @@ import json
 import os
 from pathlib import Path
 import unittest
+from unittest.mock import Mock, patch
+
+import pdfplumber
 
 import pypdfium2
 
 from helpers import PDF
-from scripts.pdf_table import InvalidDocument, heading, parse_pdf
+from scripts.pdf_table import InvalidDocument, heading, is_footer_page, parse_pdf
+from scripts.pdf_visibility import apply_visible_layout
 from scripts.resolve import Reference, resolve
 
 
@@ -37,6 +41,54 @@ class PDFTests(unittest.TestCase):
         with self.assertRaisesRegex(InvalidDocument, 'missing_closing_footer') as ctx:
             parse_pdf(new_pdf(0))
         self.assertEqual(str(ctx.exception.date), '2026-12-01')
+
+    def test_footer_only_final_page_is_accepted(self):
+        # Use a real first table page, then simulate the exact text/geometry
+        # classification of the 9 December footer-only overflow page.
+        with pdfplumber.open(io.BytesIO(PDF)) as original:
+            first = original.pages[0]
+            footer = Mock(page_number=2, chars=[{}], images=[])
+            footer.find_tables.return_value = []
+            footer.extract_text.return_value = (
+                'Диспетчер С.Л.Бурова\n'
+                'Замены есть на сайте www.ttgt.org в разделе Студентам выставляется в 15.00')
+            with patch('scripts.pdf_table.pdfplumber.open') as opener, \
+                    patch('scripts.pdf_table.apply_visible_layout',
+                          side_effect=lambda page: apply_visible_layout(page) if page is first else None):
+                opener.return_value.__enter__.return_value.pages = [first, footer]
+                parsed = parse_pdf(PDF)
+                self.assertEqual(str(parsed.date), '2026-12-01')
+                self.assertEqual([(r['group'], r['pair']) for r in parsed.rows],
+                                 [('А-1-1', '1'), ('А-1-1', '2')])
+
+    def test_tableless_page_with_extra_text_or_image_rejected(self):
+        page = Mock(images=[])
+        for text in ('Диспетчер С.Л.Бурова\nА-4-1 1 Физика',
+                     'Лист изменений в расписании 1 неделя',
+                     'Диспетчер', 'Замены есть на сайте www.ttgt.org',
+                     'Диспетчер С.Л.Бурова\n2 3 4'):
+            with self.subTest(text=text):
+                page.extract_text.return_value = text
+                self.assertFalse(is_footer_page(page))
+        page.extract_text.return_value = 'Диспетчер С.Л.Бурова'
+        page.images = [{}]
+        self.assertFalse(is_footer_page(page))
+
+    def test_footer_only_page_cannot_be_first_or_intermediate(self):
+        for placement in ('first', 'middle'):
+            with self.subTest(placement=placement):
+                with pdfplumber.open(io.BytesIO(PDF)) as original:
+                    first = original.pages[0]
+                    footer = Mock(page_number=1 if placement == 'first' else 2, chars=[{}], images=[])
+                    footer.find_tables.return_value = []
+                    footer.extract_text.return_value = 'Диспетчер С.Л.Бурова'
+                    pages = [footer, first] if placement == 'first' else [first, footer, original.pages[1]]
+                    with patch('scripts.pdf_table.pdfplumber.open') as opener, \
+                            patch('scripts.pdf_table.apply_visible_layout',
+                                  side_effect=lambda page: apply_visible_layout(page) if page is not footer else None):
+                        opener.return_value.__enter__.return_value.pages = pages
+                        with self.assertRaisesRegex(InvalidDocument, 'unrecognized_table_layout'):
+                            parse_pdf(PDF)
 
     def test_without_text_layer_rejected(self):
         with self.assertRaisesRegex(InvalidDocument, 'missing_text_layer'):
