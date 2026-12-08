@@ -37,10 +37,24 @@ class UpdateTests(unittest.TestCase):
         annual = self.read('academic-calendar.json')
         self.assertFalse(annual['scheduleIncluded'])
         self.assertEqual(sum(len(p['groups']) for p in annual['profiles']), 77)
+        periods = self.read('academic-periods.json')
+        self.assertEqual(len(periods['groups']), 77)
+        self.assertFalse(periods['scheduleIncluded'])
+        self.assertIn('П-4-1', periods['groups'])
         self.assertEqual(self.read('manifest.json')['dates'], [])
         self.assertIsNone(self.read('manifest.json')['baseVersion'])
         self.assertIsNone(self.read('latest.json'))
         validate_public(self.directory / 'public')
+
+    def test_damaged_period_projection_is_rejected(self):
+        import json
+        Publication(self.directory).save()
+        path = self.directory / 'public' / 'academic-periods.json'
+        data = self.read('academic-periods.json')
+        data['groups']['А-4-1'] = -1
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'projection mismatch'):
+            validate_public(self.directory / 'public')
 
     def test_first_bootstrap_does_not_invent_entries(self):
         publication = Publication(self.directory)
