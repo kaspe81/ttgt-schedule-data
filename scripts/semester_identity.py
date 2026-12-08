@@ -10,6 +10,7 @@ import zipfile
 
 from scripts.resolve import KINDS, base_version, digest
 from scripts.semester_calendar import load_calendar, week_on
+from scripts.academic_calendar import AcademicCalendar, load as load_academic
 from scripts.semester_source import audit, index
 from scripts.semester_pdf import require
 from scripts.verify_semester_fixture import APK_SHA, APK_SIZE, BASE_VERSION, normalize_teacher
@@ -155,6 +156,10 @@ def main():
     seed = load_seed(args.apk)
     mapped, unresolved, report = reconcile(candidate, seed)
     report['calendar'] = verify_calendar_anchor(seed)
+    annual = AcademicCalendar(load_academic())
+    report['annualCalendar'] = annual.compare_groups(row['name'] for row in seed['groups'])
+    require(report['annualCalendar'] == {'matchedGroups': 76, 'onlyInAnnualCalendar': ['П-4-1'],
+                                        'missingFromAnnualCalendar': []}, 'annual calendar group inventory changed')
     fixture = audit(candidate)['fixtureComparison']
     if fixture and all(row['semanticIdentical'] for row in fixture):
         report['fixtureSlots'] = fixture_slot_comparison(mapped, seed)
