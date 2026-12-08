@@ -5,6 +5,7 @@ import unittest
 from scripts.academic_calendar import AcademicCalendar, load
 from scripts.academic_periods import activity_on, build, validate
 from scripts.resolve import data_bytes, digest
+from scripts.semester_calendar import load_calendar, week_on
 
 
 class AcademicPeriodsTests(unittest.TestCase):
@@ -46,6 +47,52 @@ class AcademicPeriodsTests(unittest.TestCase):
                 state = get(day, (1, 2))
                 self.assertEqual((state['label'], state['displayMode'], state['weeks']),
                                  (label, 'period', weeks))
+
+    def test_activity_can_change_midweek_without_resetting_parity(self):
+        parity = load_calendar()
+        cases = [
+            ('2026-12-28', 2, 'theory'),
+            ('2026-12-29', 2, 'vacation'),
+            ('2027-01-03', 2, 'vacation'),
+            ('2027-01-04', 1, 'vacation'),
+            ('2027-01-11', 2, 'vacation'),
+            ('2027-01-12', 2, 'theory'),
+            ('2027-03-01', 1, 'theory'),
+            ('2027-03-02', 1, 'industrial_practice'),
+            ('2027-03-07', 1, 'industrial_practice'),
+            ('2027-03-08', 2, 'industrial_practice'),
+            ('2027-05-10', 1, 'industrial_practice'),
+            ('2027-05-11', 1, 'intermediate_assessment'),
+            ('2027-05-17', 2, 'intermediate_assessment'),
+            ('2027-05-18', 2, 'final_assessment_preparation'),
+            ('2027-05-31', 2, 'final_assessment_preparation'),
+            ('2027-06-01', None, 'final_assessment_preparation'),
+            ('2027-06-15', None, 'final_assessment'),
+        ]
+        for raw, week, activity in cases:
+            with self.subTest(day=raw):
+                day = date.fromisoformat(raw)
+                self.assertEqual(week_on(day, parity), week)
+                self.assertEqual(activity_on(self.value, 'А-4-1', day)['activity'], activity)
+
+    def test_all_groups_keep_exact_source_boundaries_independent_of_parity(self):
+        parity = load_calendar()
+        source = AcademicCalendar(self.annual)
+        checked = 0
+        for group, profile in source.groups.items():
+            for begin, end, code in profile['periods']:
+                start = source.start + timedelta(days=(begin - 1) * 7)
+                actual = activity_on(self.value, group, start)
+                self.assertEqual(actual['from'], start.isoformat())
+                self.assertEqual(actual['activity'], self.annual['activityCodes'][code])
+                if begin > 1:
+                    previous = start - timedelta(days=1)
+                    self.assertEqual(start.isoweekday(), 2)
+                    self.assertEqual(previous.isoweekday(), 1)
+                    self.assertEqual(week_on(start, parity), week_on(previous, parity)
+                                     if start.isoformat() <= parity['through'] else None)
+                    checked += 1
+        self.assertGreater(checked, 0)
 
     def test_calendar_only_group_is_included(self):
         result = activity_on(self.value, 'П-4-1', date(2026, 12, 8))
