@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 import copy
 import unittest
 
@@ -28,11 +28,25 @@ class CalendarTests(unittest.TestCase):
                               ('2026-11-30', 2), ('2026-12-07', 1),
                               ('2026-12-13', 1), ('2026-12-14', 2),
                               ('2027-01-01', 2), ('2027-01-04', 1),
-                              ('2027-05-24', 1), ('2027-05-31', 2), ('2027-06-01', None)]:
+                              ('2027-05-24', 1), ('2027-05-31', 2), ('2027-06-01', 2),
+                              ('2027-06-07', 1), ('2027-06-15', 2), ('2027-06-28', 2),
+                              ('2027-08-29', 2), ('2027-08-30', 1), ('2027-08-31', 1),
+                              ('2027-09-01', None)]:
             with self.subTest(day=day):
                 self.assertEqual(week_on(date.fromisoformat(day), value), expected)
         self.assertEqual(value['scope'], 'allGroups')
         self.assertFalse(value['scheduleIncluded'])
+
+    def test_continuous_parity_through_august(self):
+        value = load_calendar()
+        start, end = date(2026, 11, 23), date(2027, 8, 31)
+        self.assertEqual(value['firstWeekMonday'], start.isoformat())
+        self.assertEqual(value['through'], end.isoformat())
+        self.assertEqual(value['status'], 'provisional')
+        for offset in range((end - start).days + 1):
+            day = start + timedelta(days=offset)
+            self.assertEqual(week_on(day, value), offset // 7 % 2 + 1)
+        self.assertIsNone(week_on(end + timedelta(days=1), value))
 
     def test_bad_calendar_fails_closed(self):
         original = load_calendar()

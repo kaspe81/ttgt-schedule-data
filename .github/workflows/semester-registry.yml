@@ -80,6 +80,8 @@ jobs:
           result = build(*inputs, term_approval(p))
           assert verify(result, *inputs, term_approval(p)) == result['manifest']
           assert result['seed']['baseSlots'][:len(parent['baseSlots'])] == parent['baseSlots']
+          assert p['parityThrough'] == '2027-08-31'
+          assert p['proposedTerm']['through'] == '2027-06-28' and p['beyondParity'] == {}
           assert result['manifest']['newSlots'] == 3900
           assert not result['manifest']['publicationReady']
           print('Synthetic transition: real parent preserved, 75 regular groups, 3900 new slots; no publication.')
