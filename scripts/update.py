@@ -12,6 +12,7 @@ from scripts.pdf_table import InvalidDocument, parse_pdf
 from scripts.resolve import Reference, Review, data_bytes, digest, resolve, review_details
 from scripts.semester_calendar import CALENDAR_FILE, load_calendar
 from scripts.academic_calendar import CALENDAR_FILE as ACADEMIC_FILE, load as load_academic
+from scripts.academic_periods import PERIODS_FILE, build as build_periods, validate as validate_periods
 
 FORMAT = 1
 PARSER = '2.1.0'
@@ -151,12 +152,14 @@ class Publication:
         write_json(self.public / 'latest.json', latest)
         # Independent parity metadata: no extension of semester or old base slots.
         write_json(self.public / CALENDAR_FILE, load_calendar())
-        write_json(self.public / ACADEMIC_FILE, load_academic())
+        annual = load_academic()
+        write_json(self.public / ACADEMIC_FILE, annual)
+        write_json(self.public / PERIODS_FILE, build_periods(annual))
         validate_public(self.public)
 
 
 def validate_public(public):
-    allowed = {'manifest.json', 'status.json', 'latest.json', 'replacements', TEACHER_FILE, 'app-update.json', CALENDAR_FILE, ACADEMIC_FILE}
+    allowed = {'manifest.json', 'status.json', 'latest.json', 'replacements', TEACHER_FILE, 'app-update.json', CALENDAR_FILE, ACADEMIC_FILE, PERIODS_FILE}
     if any(p.is_symlink() or p.name not in allowed for p in public.iterdir()):
         raise RuntimeError('unexpected_public_payload')
     for name in ('manifest.json', 'status.json', 'latest.json'):
@@ -179,6 +182,11 @@ def validate_public(public):
         if not academic_path.is_file():
             raise RuntimeError('invalid_academic_calendar_output')
         load_academic(academic_path)
+    periods_path = public / PERIODS_FILE
+    if periods_path.exists():
+        if not periods_path.is_file() or not academic_path.is_file():
+            raise RuntimeError('invalid_academic_periods_output')
+        validate_periods(read_json(periods_path), load_academic(academic_path))
     _, entries = index(public)
     latest = read_json(public / 'latest.json')
     expected = read_json(public / entries[max(entries)]['path']) if entries else None
