@@ -1,0 +1,42 @@
+[
+  {
+    "course": 1,
+    "sourceSha256": "264f33b510c6e4ebb3e53aa56e86244c9ed3f974dd920def3b8f81bd9bb680f1",
+    "groups": 19,
+    "cells": 950,
+    "nonempty": 648,
+    "lessons": 722,
+    "rawSha256": "8eab6d707d9499738639adc1bf68ca1491c97fb2e159d8326d021a2b89fad1ab",
+    "semanticSha256": "fb03e69bdfaa1a819da42c6e309de418b90f882e73052388b53af676725ba410"
+  },
+  {
+    "course": 2,
+    "sourceSha256": "105ee048f31862f7ae108b2c024c97720a26c8f8310794c9fbee31dfd55272c4",
+    "groups": 18,
+    "cells": 900,
+    "nonempty": 515,
+    "lessons": 549,
+    "rawSha256": "fe797df426d7661aa0989a478ff822251e9cdb0bd4484aa2a0277efb9e369efc",
+    "semanticSha256": "6d96c8ad58a1dc9e186c55ac492c106b4041422d2a7299d6c3b4c35f3ddc0d69"
+  },
+  {
+    "course": 3,
+    "sourceSha256": "8b85fc882c6bcaec4486e203911cacedabcc4383dad4438bd9c2d209420c36a6",
+    "groups": 20,
+    "cells": 1000,
+    "nonempty": 538,
+    "lessons": 574,
+    "rawSha256": "859889af765e31e0889cb3d4cea772b619edef2a17bb9ab892919330c23d9875",
+    "semanticSha256": "47ee741b2c255ea8e3181612b70770c0e3eb1f817f52bd1efc80e59d8ccf69cd"
+  },
+  {
+    "course": 4,
+    "sourceSha256": "1c6e13d51044dd624d3db1683b1a6aed98b639d17188da2b3b2b2eb61c895538",
+    "groups": 19,
+    "cells": 950,
+    "nonempty": 545,
+    "lessons": 561,
+    "rawSha256": "34abeca36646f1d7a33a437e1b3adf073c1aeb5c32f6f8eec92c3b7034b9a151",
+    "semanticSha256": "748dd483eb90f8a19a52fef429b05895840f159f50cbbbf3f70d40bdf9f971bd"
+  }
+]

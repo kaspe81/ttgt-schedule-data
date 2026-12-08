@@ -1,0 +1,16 @@
+# Semester parser — experimental extraction 0.1
+
+Independent from the active replacement parser. Does not publish or mutate any state, reference, secrets, or Android release.
+
+The supported source format is the TTGT text-layer PDF first-semester timetable for four courses, with five numbered pairs on five weekdays, a common Tuesday class hour, and white or green/red split cells. Coordinates and vector fills are extracted, the rotated day labels checked independently, and raw text retained. White cells apply to both weeks; empty cells remain explicit. Unknown fill or geometry fails closed. Unsupported lesson content is returned with lessons=null and a review entry, never as an empty period. Several teacher/room assignments within a subject remain distinct; subgroup numbers are not invented. Spelling is preserved except whitespace and teacher initial punctuation. New layouts, explicit subgroup tags, several subjects in one cell and other unsupported formats require review.
+
+Local run (no network, original PDFs not committed):
+
+~~~sh
+python -m scripts.semester_pdf /path/{1,2,3,4}kurs_1s_26_27.pdf --output candidate.json
+python -m scripts.verify_semester_fixture --pdfs /path/{1,2,3,4}kurs_1s_26_27.pdf
+~~~
+
+Reference verification downloads the pinned public Android APK 1.3.3 and independently compares normalized group/week/day/pair subject/teacher/room lists for all 3800 weekday positions using SHA-256 digests. This is separate from original PDF regression, which requires the four real PDFs locally. The fixture hashes were calculated from the locally extracted original PDFs; their raw cells and parsed fields were also compared to the existing draft JSON (3800/3800 match with teacher punctuation normalization). The originals, draft, names of roster members and actual timetable are not uploaded to this repository as new fixtures.
+
+The candidate is not yet a production seed: no canonical ID reconciliation, semester dates, parity anchor, bell profile, practice calendar, source discovery/downloading, change detection, or publishing. Next steps: independently verify the APK comparison, define explicit normalization and review rules, and assemble versioned snapshots without altering the replacement parser. A valid candidate cannot authorize publishing by itself. Existing five skipped replacement-parser integration tests are unchanged.
