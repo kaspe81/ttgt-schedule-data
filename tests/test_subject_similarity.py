@@ -39,7 +39,7 @@ class SimilarityTests(unittest.TestCase):
             self.assertIsNone(propose(ranked,70,0))
 
     def test_short_prefixes_can_be_suggested_not_selected(self):
-        ranked=rank_subjects('Техническое об оборудован',
+        ranked=rank_subjects('Те обслуживание оборудования',
                              {'a':'Техническое обслуживание оборудования'})
         self.assertTrue(ranked[0].aligned)
         self.assertFalse(ranked[0].eligible)
@@ -67,3 +67,10 @@ class SimilarityTests(unittest.TestCase):
     def test_deterministic_ranking(self):
         a={'b':'Физическая культура','a':'Физическая культура'}
         self.assertEqual([x.subjectId for x in rank_subjects('Физ культура',a)],['a','b'])
+
+    def test_high_raw_similarity_is_not_enough(self):
+        ranked=rank_subjects('Техническое обслуживание квантографии',
+                             {'a':'Техническое обслуживание оборудования'})
+        self.assertGreaterEqual(ranked[0].rawScore,70)
+        self.assertFalse(ranked[0].aligned)
+        self.assertIsNone(propose(ranked,70,0))
