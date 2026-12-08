@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'scripts/semester_pdf.py'
+      - 'scripts/semester_snapshot.py'
+      - 'tests/test_semester_snapshot.py'
       - 'scripts/semester_calendar.py'
       - 'scripts/academic_calendar.py'
       - 'reference/academic-calendar.json'
@@ -43,4 +45,17 @@ jobs:
         run: |
           python -m scripts.semester_source --output "$RUNNER_TEMP/semester-candidate.json"
           python -m scripts.semester_identity --candidate "$RUNNER_TEMP/semester-candidate.json" --apk "$RUNNER_TEMP/fixture.apk"
-          rm -f "$RUNNER_TEMP/semester-candidate.json" "$RUNNER_TEMP/fixture.apk"
+      - name: Build and verify staged baseline snapshot
+        run: |
+          python -m scripts.semester_snapshot build --candidate "$RUNNER_TEMP/semester-candidate.json" --apk "$RUNNER_TEMP/fixture.apk" --output "$RUNNER_TEMP/semester-snapshot"
+          python -m scripts.semester_snapshot verify "$RUNNER_TEMP/semester-snapshot"
+      - name: Upload verified snapshot (not Pages)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: semester-snapshot-2026-2027-1
+          path: ${{ runner.temp }}/semester-snapshot/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove temporary source files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/semester-candidate.json" "$RUNNER_TEMP/fixture.apk"
