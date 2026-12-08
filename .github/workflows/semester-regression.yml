@@ -11,6 +11,8 @@ on:
       - 'reference/academic-calendar.json'
       - 'tests/test_academic_calendar.py'
       - 'scripts/semester_identity.py'
+      - 'scripts/semester_catalog.py'
+      - 'tests/test_semester_catalog.py'
       - 'reference/week-calendar.json'
       - 'tests/test_semester_identity.py'
       - 'scripts/semester_source.py'
@@ -45,6 +47,34 @@ jobs:
         run: |
           python -m scripts.semester_source --output "$RUNNER_TEMP/semester-candidate.json"
           python -m scripts.semester_identity --candidate "$RUNNER_TEMP/semester-candidate.json" --apk "$RUNNER_TEMP/fixture.apk"
+      - name: Verify unchanged real catalog without approvals
+        run: |
+          python -m scripts.semester_catalog review --candidate "$RUNNER_TEMP/semester-candidate.json" --apk "$RUNNER_TEMP/fixture.apk" --output "$RUNNER_TEMP/semester-review.json"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          tmp = Path(os.environ['RUNNER_TEMP'])
+          review = json.loads((tmp/'semester-review.json').read_bytes())
+          assert review['issues'] == [] and review['unresolvedCells'] == 0
+          (tmp/'semester-approvals.json').write_text(json.dumps({'formatVersion':1,'reviewId':review['reviewId'],'decisions':[]}))
+          PY
+          python -m scripts.semester_catalog apply --candidate "$RUNNER_TEMP/semester-candidate.json" --apk "$RUNNER_TEMP/fixture.apk" --decisions "$RUNNER_TEMP/semester-approvals.json" --output "$RUNNER_TEMP/semester-catalog-stage.json"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from scripts.semester_identity import load_seed, fixture_slot_comparison
+          tmp = Path(os.environ['RUNNER_TEMP'])
+          value = json.loads((tmp/'semester-catalog-stage.json').read_bytes())
+          seed = load_seed(tmp/'fixture.apk')
+          assert value['status'] == 'staged' and not value['publicationReady']
+          assert value['added'] == [] and value['approvedMappings'] == []
+          assert all(seed[k] == rows for k,rows in value['catalogs'].items())
+          mapped = {(c['groupId'],c['week'],c['weekday'],c['slot']):
+                    [(l['subjectId'],tuple(l['teacherIds']),tuple(l['roomIds']),l['subgroup']) for l in c['lessons']]
+                    for c in value['cells']}
+          assert fixture_slot_comparison(mapped,seed) == {'expectedCells':3800,'matchedCells':3800,'extraCells':0}
+          print('Catalog staging: all 3800 real canonical cells match, no additions.')
+          PY
       - name: Build and verify staged baseline snapshot
         run: |
           python -m scripts.semester_snapshot build --candidate "$RUNNER_TEMP/semester-candidate.json" --apk "$RUNNER_TEMP/fixture.apk" --output "$RUNNER_TEMP/semester-snapshot"
@@ -58,4 +88,4 @@ jobs:
           retention-days: 7
       - name: Remove temporary source files
         if: always()
-        run: rm -f "$RUNNER_TEMP/semester-candidate.json" "$RUNNER_TEMP/fixture.apk"
+        run: rm -f "$RUNNER_TEMP/semester-candidate.json" "$RUNNER_TEMP/fixture.apk" "$RUNNER_TEMP/semester-review.json" "$RUNNER_TEMP/semester-approvals.json" "$RUNNER_TEMP/semester-catalog-stage.json"

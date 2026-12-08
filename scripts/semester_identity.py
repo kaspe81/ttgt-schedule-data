@@ -63,7 +63,8 @@ class Catalog:
         return None, 'ambiguous' if rows else 'unknown'
 
 
-def reconcile(candidate, seed):
+def reconcile(candidate, seed, *, approved=None):
+    approved = approved or {}
     entries = index(candidate)
     catalog = Catalog(seed)
     matches = {kind: {} for kind in KINDS}
@@ -74,7 +75,12 @@ def reconcile(candidate, seed):
     def resolve(kind, name):
         if name in matches[kind]:
             return matches[kind][name]
-        row, reason = catalog.match(kind, name)
+        if (kind, name) in approved:
+            row = catalog.by_id[kind].get(approved[kind, name])
+            require(row is not None, 'approved mapping target missing')
+            reason = 'approved'
+        else:
+            row, reason = catalog.match(kind, name)
         if kind == 'group' and row is not None and row.get('course') != group_courses[name]:
             row, reason = None, 'course_mismatch'
         if row is None:
