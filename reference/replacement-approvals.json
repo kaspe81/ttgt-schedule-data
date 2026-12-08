@@ -1,1 +1,16 @@
-{"formatVersion":1,"approvals":[]}
+{
+  "formatVersion": 1,
+  "approvals": [
+    {
+      "documentSha256": "93a9e92392da206d6de9d6d68cea372237c42b454addd35f9a453a4dc5a07c95",
+      "baseVersion": "sha256:4a28f4930a09bb4be70f459f65668a2560205336c73fa9247bd58ce28b399d5e",
+      "date": "2026-12-09",
+      "row": 32,
+      "group": "А-4-1",
+      "printedPair": 1,
+      "confirmedPair": 4,
+      "rowSha256": "143353880ae2558c18bc549946bb72fb763c03b9cf86740b5c3f4f4f525ae7b6",
+      "reason": "Владелец проекта 08.12.2026 явно подтвердил отмену 4-й пары А-4-1 на 09.12.2026. В PDF указана 1-я пара; основная база подтверждает физическую культуру с Тищенко С.Н. на 4-й паре."
+    }
+  ]
+}
