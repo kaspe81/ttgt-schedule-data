@@ -1,0 +1,62 @@
+name: Semester publication smoke test
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/semester_registry.py'
+      - 'scripts/semester_snapshot.py'
+      - 'scripts/update.py'
+      - 'tests/test_semester_registry.py'
+      - '.github/workflows/semester-registry.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-registry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Test full publication and withdrawal using the real approved APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d "$RUNNER_TEMP/registry-smoke.XXXXXX")
+          trap 'rm -rf -- "$tmp"' EXIT
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --max-time 180 --max-filesize 57378431 --output "$tmp/base.apk" https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.3.3/TTGT-Schedule-v1.3.3.apk
+          export TTGT_SMOKE_STATE="$tmp/state"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from scripts.update import Publication
+          from scripts.verify_semester_fixture import BASE_VERSION
+          Publication(Path(os.environ['TTGT_SMOKE_STATE'])).save(BASE_VERSION)
+          PY
+          public="$TTGT_SMOKE_STATE/public"
+          sha256sum "$public/manifest.json" "$public/latest.json" "$public/academic-periods.json" "$public/week-calendar.json" > "$tmp/prior.sha"
+          python -m scripts.semester_registry publish --public "$public" --apk "$tmp/base.apk"
+          cp "$public/semester-snapshots/index.json" "$tmp/activated.json"
+          python -m scripts.semester_registry publish --public "$public" --apk "$tmp/base.apk"
+          cmp "$public/semester-snapshots/index.json" "$tmp/activated.json"
+          python -m scripts.semester_registry rollback --public "$public"
+          python -m scripts.update --bootstrap --state "$TTGT_SMOKE_STATE"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from scripts.semester_registry import validate_registry
+          from scripts.verify_semester_fixture import BASE_VERSION
+          root = Path(os.environ['TTGT_SMOKE_STATE']) / 'public/semester-snapshots'
+          value = validate_registry(root, BASE_VERSION)
+          assert value['active'] is None and len(value['available']) == 1
+          print('Withdrawal retained the immutable package through bootstrap.')
+          PY
+          python -m scripts.semester_registry publish --public "$public" --apk "$tmp/base.apk"
+          cmp "$public/semester-snapshots/index.json" "$tmp/activated.json"
+          sha256sum --check "$tmp/prior.sha"
+          python -m scripts.semester_registry verify --public "$public"
