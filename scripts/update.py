@@ -11,6 +11,7 @@ from scripts.download import SOURCE_URL, SourceError, check_pdf, fetch
 from scripts.pdf_table import InvalidDocument, parse_pdf
 from scripts.resolve import Reference, Review, data_bytes, digest, resolve, review_details
 from scripts.semester_calendar import CALENDAR_FILE, load_calendar
+from scripts.academic_calendar import CALENDAR_FILE as ACADEMIC_FILE, load as load_academic
 
 FORMAT = 1
 PARSER = '2.1.0'
@@ -150,11 +151,12 @@ class Publication:
         write_json(self.public / 'latest.json', latest)
         # Independent parity metadata: no extension of semester or old base slots.
         write_json(self.public / CALENDAR_FILE, load_calendar())
+        write_json(self.public / ACADEMIC_FILE, load_academic())
         validate_public(self.public)
 
 
 def validate_public(public):
-    allowed = {'manifest.json', 'status.json', 'latest.json', 'replacements', TEACHER_FILE, 'app-update.json', CALENDAR_FILE}
+    allowed = {'manifest.json', 'status.json', 'latest.json', 'replacements', TEACHER_FILE, 'app-update.json', CALENDAR_FILE, ACADEMIC_FILE}
     if any(p.is_symlink() or p.name not in allowed for p in public.iterdir()):
         raise RuntimeError('unexpected_public_payload')
     for name in ('manifest.json', 'status.json', 'latest.json'):
@@ -172,6 +174,11 @@ def validate_public(public):
         if not calendar_path.is_file():
             raise RuntimeError('invalid_week_calendar_output')
         load_calendar(calendar_path)
+    academic_path = public / ACADEMIC_FILE
+    if academic_path.exists():
+        if not academic_path.is_file():
+            raise RuntimeError('invalid_academic_calendar_output')
+        load_academic(academic_path)
     _, entries = index(public)
     latest = read_json(public / 'latest.json')
     expected = read_json(public / entries[max(entries)]['path']) if entries else None

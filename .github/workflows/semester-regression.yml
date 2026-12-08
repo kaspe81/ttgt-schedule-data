@@ -5,6 +5,9 @@ on:
     paths:
       - 'scripts/semester_pdf.py'
       - 'scripts/semester_calendar.py'
+      - 'scripts/academic_calendar.py'
+      - 'reference/academic-calendar.json'
+      - 'tests/test_academic_calendar.py'
       - 'scripts/semester_identity.py'
       - 'reference/week-calendar.json'
       - 'tests/test_semester_identity.py'
