@@ -66,8 +66,12 @@ class AcademicPeriodsTests(unittest.TestCase):
             ('2027-05-17', 2, 'intermediate_assessment'),
             ('2027-05-18', 2, 'final_assessment_preparation'),
             ('2027-05-31', 2, 'final_assessment_preparation'),
-            ('2027-06-01', None, 'final_assessment_preparation'),
-            ('2027-06-15', None, 'final_assessment'),
+            ('2027-06-01', 2, 'final_assessment_preparation'),
+            ('2027-06-15', 2, 'final_assessment'),
+            ('2027-06-29', 2, 'absent_week'),
+            ('2027-08-29', 2, 'absent_week'),
+            ('2027-08-30', 1, 'absent_week'),
+            ('2027-08-31', 1, 'absent_week'),
         ]
         for raw, week, activity in cases:
             with self.subTest(day=raw):
