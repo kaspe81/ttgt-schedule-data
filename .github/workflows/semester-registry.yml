@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'scripts/semester_registry.py'
+      - 'scripts/semester_transition.py'
+      - 'tests/test_semester_transition.py'
       - 'scripts/semester_snapshot.py'
       - 'scripts/update.py'
       - 'tests/test_semester_registry.py'
@@ -60,3 +62,26 @@ jobs:
           cmp "$public/semester-snapshots/index.json" "$tmp/activated.json"
           sha256sum --check "$tmp/prior.sha"
           python -m scripts.semester_registry verify --public "$public"
+          # Synthetic second-semester cells, real pinned parent and annual calendar.
+          PYTHONPATH=tests python - "$tmp/base.apk" <<'PY'
+          import sys
+          from pathlib import Path
+          from scripts.semester_identity import load_seed
+          from scripts.academic_calendar import load
+          from scripts.semester_calendar import load_calendar
+          from scripts.semester_transition import build, plan, verify
+          from test_semester_transition import synthetic_candidate, approvals, term_approval
+          parent = load_seed(Path(sys.argv[1]))
+          annual, parity = load(), load_calendar()
+          candidate = synthetic_candidate(parent, annual)
+          decisions = approvals(candidate, parent)
+          inputs = (candidate, parent, decisions, annual, parity)
+          p, _ = plan(*inputs)
+          result = build(*inputs, term_approval(p))
+          assert verify(result, *inputs, term_approval(p)) == result['manifest']
+          assert result['seed']['baseSlots'][:len(parent['baseSlots'])] == parent['baseSlots']
+          assert result['manifest']['newSlots'] == 3900
+          assert not result['manifest']['publicationReady']
+          print('Synthetic transition: real parent preserved, 75 regular groups, 3900 new slots; no publication.')
+          print('Provisional coverage:', p['proposedTerm']['from'], p['proposedTerm']['through'], 'planned through', p['plannedThrough'])
+          PY
