@@ -13,6 +13,7 @@ from scripts.resolve import Reference, Review, data_bytes, digest, resolve, revi
 from scripts.semester_calendar import CALENDAR_FILE, load_calendar
 from scripts.academic_calendar import CALENDAR_FILE as ACADEMIC_FILE, load as load_academic
 from scripts.academic_periods import PERIODS_FILE, build as build_periods, validate as validate_periods
+from scripts.semester_registry import DIRECTORY as SEMESTER_DIRECTORY, validate_registry
 
 FORMAT = 1
 PARSER = '2.1.0'
@@ -159,7 +160,7 @@ class Publication:
 
 
 def validate_public(public):
-    allowed = {'manifest.json', 'status.json', 'latest.json', 'replacements', TEACHER_FILE, 'app-update.json', CALENDAR_FILE, ACADEMIC_FILE, PERIODS_FILE}
+    allowed = {'manifest.json', 'status.json', 'latest.json', 'replacements', TEACHER_FILE, 'app-update.json', CALENDAR_FILE, ACADEMIC_FILE, PERIODS_FILE, SEMESTER_DIRECTORY}
     if any(p.is_symlink() or p.name not in allowed for p in public.iterdir()):
         raise RuntimeError('unexpected_public_payload')
     for name in ('manifest.json', 'status.json', 'latest.json'):
@@ -187,7 +188,8 @@ def validate_public(public):
         if not periods_path.is_file() or not academic_path.is_file():
             raise RuntimeError('invalid_academic_periods_output')
         validate_periods(read_json(periods_path), load_academic(academic_path))
-    _, entries = index(public)
+    manifest, entries = index(public)
+    validate_registry(public / SEMESTER_DIRECTORY, manifest.get('baseVersion'))
     latest = read_json(public / 'latest.json')
     expected = read_json(public / entries[max(entries)]['path']) if entries else None
     if latest != expected:

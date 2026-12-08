@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: bootstrap publishes the current snapshot, live checks the official PDF
+        description: bootstrap republishes, live checks replacements, semester-publish activates the approved baseline, semester-rollback withdraws it
         type: choice
-        options: [bootstrap, live]
+        options: [bootstrap, live, semester-publish, semester-rollback]
         default: bootstrap
   schedule:
     # UTC, corresponding to 08:07, 10:07, 12:07, 14:07,
@@ -25,7 +25,7 @@ jobs:
       github.repository == 'kaspe81/ttgt-schedule-data' &&
       github.ref == 'refs/heads/main' &&
       vars.TTGT_ALLOW_PUBLICATION == 'true' &&
-      ((github.event_name == 'workflow_dispatch' && inputs.mode == 'bootstrap') ||
+      ((github.event_name == 'workflow_dispatch' && (inputs.mode == 'bootstrap' || inputs.mode == 'semester-publish' || inputs.mode == 'semester-rollback')) ||
        (vars.TTGT_ALLOW_SOURCE == 'true' &&
         ((github.event_name == 'workflow_dispatch' && inputs.mode == 'live') ||
          (github.event_name == 'schedule' && vars.TTGT_ENABLE_SCHEDULE == 'true'))))
@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: bash scripts/history.sh restore "$RUNNER_TEMP/ttgt-state"
       - name: Render initial or existing data
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'bootstrap'
+        if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'bootstrap' || inputs.mode == 'semester-publish' || inputs.mode == 'semester-rollback')
         run: python -m scripts.update --bootstrap --state "$RUNNER_TEMP/ttgt-state" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check official source and validate replacements
         if: github.event_name == 'schedule' || inputs.mode == 'live'
@@ -64,6 +64,21 @@ jobs:
           python -m scripts.reference_preflight reference/checksums.json "$reference" | tee -a "$GITHUB_STEP_SUMMARY"
           python -m scripts.update --live --reference "$reference" --state "$RUNNER_TEMP/ttgt-state" --report "$RUNNER_TEMP/ttgt-review.json" |
             tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Activate approved baseline semester snapshot
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'semester-publish'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=$(mktemp "$RUNNER_TEMP/ttgt-baseline.XXXXXX")
+          trap 'rm -f -- "$apk"' EXIT
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --max-time 180 --max-filesize 57378431 --output "$apk" https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.3.3/TTGT-Schedule-v1.3.3.apk
+          python -m scripts.semester_registry publish --public "$RUNNER_TEMP/ttgt-state/public" --apk "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Withdraw server semester snapshot (keep verified package)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'semester-rollback'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m scripts.semester_registry rollback --public "$RUNNER_TEMP/ttgt-state/public" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Preserve verified history and source status
         shell: bash
         run: bash scripts/history.sh save "$RUNNER_TEMP/ttgt-state"
