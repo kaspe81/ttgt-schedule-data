@@ -16,7 +16,7 @@ from scripts.academic_periods import PERIODS_FILE, build as build_periods, valid
 from scripts.semester_registry import DIRECTORY as SEMESTER_DIRECTORY, validate_registry
 
 FORMAT = 1
-PARSER = '2.1.1'
+PARSER = '2.1.2'
 TEACHER_FILE = 'additional-teachers.json'
 MOSCOW = timezone(timedelta(hours=3))
 EMPTY_COUNTS = dict(recognizedRows=0, recognizedCells=0, resolvedCells=0,

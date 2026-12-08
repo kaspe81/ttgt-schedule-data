@@ -40,3 +40,25 @@ class ReviewAlertTests(TestCase):
         self.assertEqual(publish(self.report(), api), 'created')
         self.assertEqual(api.call_args.args, ('create',))
         self.assertIn('Замены', api.call_args.kwargs['title'])
+
+    def test_existing_open_issue_refreshed_only_when_report_changes(self):
+        report = self.report()
+        title, body, marker = issue_for(report)
+        old = {'number':13,'user':{'login':BOT},'body':marker+'\nold diagnostics','state':'open'}
+        api = Mock(return_value=[[old]])
+        self.assertEqual(publish(report,api),'updated')
+        self.assertEqual(api.call_args.args,('update',))
+        self.assertEqual(api.call_args.kwargs,dict(number=13,title=title,body=body))
+        old['body'] = body
+        api.reset_mock()
+        self.assertEqual(publish(report,api),'existing')
+        api.assert_called_once_with('list')
+
+    def test_pair_mismatch_shows_candidate_pairs_without_private_cells(self):
+        report = self.report(issues=[dict(code='original_pair_mismatch',row=32,candidatePairs=[4])],
+            reviewDetails=[dict(row=32,group='А-4-1',pair='1',code='original_pair_mismatch',
+                                candidatePairs=[4],subjects=[],private='DO_NOT_PUBLISH')])
+        _,body,_ = issue_for(report)
+        self.assertIn('Возможные номера пар в основной базе: 4',body)
+        self.assertIn('номер пары автоматически не изменён',body)
+        self.assertNotIn('DO_NOT_PUBLISH',body)

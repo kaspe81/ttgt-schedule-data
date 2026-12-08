@@ -109,6 +109,9 @@ ACRONYM_WORDS = {key: tuple(tuple(value.split()) for value in values)
 # Archive-derived lexical proposals, not unconditional aliases. A target must
 # exist in the actual catalog and pass the same independent context check.
 CONTEXTUAL_SPELLINGS = {
+    # 9 December 2026: confirmed against the ES-2-1 semester assignment.
+    'то и ремонт оборуд эл подст и сетей': (
+        'Техническое обслуживание и ремонт оборудования электрических подстанций и сетей',),
     'иностр язык': ('Иностранный язык',),
     'иностран язык': ('Иностранный язык',),
     'ин яз': ('Иностранный язык',),

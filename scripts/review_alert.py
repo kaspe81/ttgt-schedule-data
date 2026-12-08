@@ -36,6 +36,12 @@ def issue_for(report):
                   + ' · группа ' + safe(item.get('group', ''), 30)
                   + ' · пара ' + safe(item.get('pair', ''), 10)
                   + ' · ' + safe(item.get('code', ''), 80)]
+        pairs = item.get('candidatePairs', [])
+        if item.get('code') == 'original_pair_mismatch' and isinstance(pairs, list):
+            labels = [str(n) for n in pairs[:20] if type(n) is int and 1 <= n <= 99]
+            if labels:
+                lines.append('    Возможные номера пар в основной базе: ' + ', '.join(labels))
+                lines.append('    Требуется подтверждение; номер пары автоматически не изменён.')
         for subject in item.get('subjects', [])[:20]:
             lines.append('    ' + safe(subject.get('field', ''), 10)
                          + ': ' + safe(subject.get('printed', '')))
@@ -58,6 +64,12 @@ def publish(report, api):
         for old in page:
             if (not old.get('pull_request') and (old.get('user') or {}).get('login') == BOT
                     and marker in (old.get('body') or '')):
+                # A newer parser can reveal different errors in the same PDF.
+                # Refresh the open issue instead of suppressing useful diagnostics.
+                if (old.get('state') == 'open' and type(old.get('number')) is int
+                        and old.get('body') != body):
+                    api('update', number=old['number'], title=title, body=body)
+                    return 'updated'
                 return 'existing'
     api('create', title=title, body=body)
     return 'created'
@@ -72,6 +84,12 @@ def github_api(action, **fields):
         return json.loads(result.stdout)
     if action == 'create':
         subprocess.run(['gh', 'api', '--method', 'POST', endpoint, '--input', '-'],
+                       input=json.dumps(fields, ensure_ascii=False), text=True,
+                       check=True, capture_output=True)
+        return None
+    if action == 'update':
+        number = fields.pop('number')
+        subprocess.run(['gh', 'api', '--method', 'PATCH', f'{endpoint}/{number}', '--input', '-'],
                        input=json.dumps(fields, ensure_ascii=False), text=True,
                        check=True, capture_output=True)
         return None
