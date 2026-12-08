@@ -27,6 +27,18 @@ class UpdateTests(unittest.TestCase):
     def read(self, file):
         return read_json(self.directory / 'public' / file)
 
+    def test_calendar_is_independent_of_replacements_and_base_version(self):
+        publication = Publication(self.directory)
+        publication.save()
+        calendar = self.read('week-calendar.json')
+        self.assertEqual(calendar['through'], '2027-05-31')
+        self.assertEqual(calendar['scope'], 'allGroups')
+        self.assertFalse(calendar['scheduleIncluded'])
+        self.assertEqual(self.read('manifest.json')['dates'], [])
+        self.assertIsNone(self.read('manifest.json')['baseVersion'])
+        self.assertIsNone(self.read('latest.json'))
+        validate_public(self.directory / 'public')
+
     def test_first_bootstrap_does_not_invent_entries(self):
         publication = Publication(self.directory)
         publication.save()
