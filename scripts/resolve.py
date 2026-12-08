@@ -293,6 +293,38 @@ def make_lessons(reference, rows, base, parent_id, warnings, semester, group, te
     return preserved + replacement
 
 
+def original_pair_candidates(reference, base, dateslots, group, slot, rows):
+    """Suggest, never apply, a different pair for a failed original match."""
+    fields = {row['original'] for row in rows}
+    if len(fields) != 1 or not next(iter(fields)).strip():
+        return []
+    field = next(iter(fields))
+    try:
+        parsed = parts(field, reference)
+    except Review:
+        return []
+    # Only independently confirmed printed subject and teacher identities.
+    # Do not suggest a different pair on the basis of fuzzy similarity.
+    if not parsed or any(
+        not part['teachers'] or not all(reference.confirmed_teacher(name) for name in part['teachers'])
+        or reference.matchers['subject'].resolve(part['subject']).method not in
+        ('exact', 'format', 'homoglyph', 'alias')
+        for part in parsed
+    ):
+        return []
+    result = []
+    for (group_id, other), lessons in base.items():
+        if (group_id != group or other == slot or other not in dateslots
+                or not re.fullmatch(r'pair:[1-9]\d*', other) or not lessons):
+            continue
+        try:
+            if original_ids(reference, lessons, field):
+                result.append(int(other.split(':')[1]))
+        except Review:
+            continue
+    return sorted(set(result))
+
+
 def review_details(reference, rows, issues):
     """Bounded snippets of the public sheet, never private timetable cells."""
     by_number = {row['row']: row for row in rows}
@@ -305,8 +337,10 @@ def review_details(reference, rows, issues):
                 continue
             item = dict(row=number, group=row['group'], pair=row['pair'],
                         code=issue['code'], subjects=[])
+            if issue['code'] == 'original_pair_mismatch':
+                item['candidatePairs'] = issue['candidatePairs']
             if issue['code'] in ('unknown_subject', 'ambiguous_subject',
-                                 'unconfirmed_subject', 'original_not_uniquely_identified'):
+                                 'unconfirmed_subject', 'original_not_uniquely_identified', 'original_pair_mismatch'):
                 for field in ('original', 'change'):
                     if CANCEL.fullmatch(row[field]):
                         continue
@@ -386,6 +420,10 @@ def resolve(reference, document, teacher_from_sheet=None):
             overrides.append(dict(id=parent, date=str(document.date), groupId=group_id, slot=slot, lessons=lessons))
         except (Review, TeacherReview) as exc:
             issue = dict(code=str(exc), row=rows[0]['row'])
+            if str(exc) == 'original_not_uniquely_identified':
+                pairs = original_pair_candidates(reference, base, dateslots, group_id, slot, rows)
+                if pairs:
+                    issue.update(code='original_pair_mismatch', candidatePairs=pairs)
             if len(rows) > 1:
                 issue['rows'] = [row['row'] for row in rows]
             issues.append(issue)
