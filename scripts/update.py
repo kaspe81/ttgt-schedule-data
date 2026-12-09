@@ -19,7 +19,7 @@ from scripts.subject_shadow import observe as observe_subjects, remember as reme
 
 FORMAT = 1
 PARSER = '2.1.3'
-PARSER_VERSIONS = {'legacy': PARSER, 'guarded': '3.0.3'}
+PARSER_VERSIONS = {'legacy': PARSER, 'guarded': '3.0.3', 'keyword': '3.2.0-strict'}
 TEACHER_FILE = 'additional-teachers.json'
 MOSCOW = timezone(timedelta(hours=3))
 EMPTY_COUNTS = dict(recognizedRows=0, recognizedCells=0, resolvedCells=0,
@@ -32,7 +32,7 @@ def selected_parser_version(subject_mode, layout_mode):
     if layout_mode not in ('strict', 'adaptive'):
         raise ValueError('invalid_layout_mode')
     if layout_mode == 'adaptive':
-        return '3.1.0' if subject_mode == 'guarded' else '3.1.0-layout-legacy'
+        return {'guarded': '3.1.0', 'legacy': '3.1.0-layout-legacy', 'keyword': '3.2.0'}[subject_mode]
     return PARSER_VERSIONS[subject_mode]
 
 
@@ -45,6 +45,8 @@ def parser_key(reference_payload, merges, approvals=None, *, subject_mode='legac
                  'resolve.py', 'update.py', 'replacement_approvals.py', 'subject_shadow.py', 'subject_similarity.py',
                  'subject_similarity_v2.py', 'subject_similarity_v3.py'):
         hasher.extend(Path(__file__).with_name(name).read_bytes())
+    if subject_mode == 'keyword':
+        hasher.extend(Path(__file__).with_name('subject_keywords.py').read_bytes())
     hasher.extend(Path(__file__).parent.parent.joinpath('requirements.txt').read_bytes())
     hasher.extend(data_bytes({'subjectMode': subject_mode, 'layoutMode': layout_mode}))
     return f'{parser_version}:{digest(hasher)}'
@@ -318,7 +320,7 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=None, *, appr
         # A newly detected unsafe match also invalidates the confidence in
         # an already published identical PDF. Retain the last payload, flag it
         # pending, and never silently mark the old payload as newly verified.
-        if sha != old['sourceSha256'] or subject_mode == 'guarded' or layout_mode == 'adaptive':
+        if sha != old['sourceSha256'] or subject_mode in ('guarded', 'keyword') or layout_mode == 'adaptive':
             state['pending'][day] = sha
     stale = day and date.fromisoformat(day) < now.astimezone(MOSCOW).date()
     if current['outcome'] == 'verified' and (not stale or day in publication.entries):
@@ -341,7 +343,7 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=None, *, appr
                   resolvedCells=len(overrides), reviewRows=len(review_rows),
                   reviewCount=len(issues), warningCount=len(warnings))
     current.update(counts=counts, review=issues)
-    if subject_mode == 'guarded':
+    if subject_mode in ('guarded', 'keyword'):
         current['subjectDecisions'] = dict(reference.subject_decisions)
     if applied_approvals:
         current['appliedApprovals'] = applied_approvals

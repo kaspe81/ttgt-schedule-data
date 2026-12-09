@@ -1,6 +1,7 @@
 """Exercise production 3.1.0 PDF extraction, resolver and publication gates offline."""
 from datetime import datetime, timezone, timedelta
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -24,7 +25,7 @@ def reference_payload():
 def ingest(state, content, now=NOW):
     return run(Publication(state), reference_payload(), now,
                fetcher=lambda **_:Response(content,None,None),
-               approvals=EMPTY_APPROVALS,subject_mode='guarded',layout_mode='adaptive')
+               approvals=EMPTY_APPROVALS,subject_mode=os.environ.get('TTGT_TEST_SUBJECT_MODE','guarded'),layout_mode='adaptive')
 
 class HistoricalFailurePDFTests(unittest.TestCase):
     def test_all_twenty_synthetic_documents(self):
