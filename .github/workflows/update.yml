@@ -51,6 +51,7 @@ jobs:
         if: github.event_name == 'schedule' || inputs.mode == 'live'
         env:
           TTGT_SUBJECT_MODE: ${{ vars.TTGT_SUBJECT_MODE || 'guarded' }}
+          TTGT_LAYOUT_MODE: ${{ vars.TTGT_LAYOUT_MODE || 'strict' }}
           TTGT_REFERENCE_1: ${{ secrets.TTGT_REFERENCE_1 }}
           TTGT_REFERENCE_2: ${{ secrets.TTGT_REFERENCE_2 }}
           TTGT_REFERENCE_3: ${{ secrets.TTGT_REFERENCE_3 }}
@@ -63,7 +64,7 @@ jobs:
           reference=$(mktemp "$RUNNER_TEMP/ttgt-reference.XXXXXX")
           trap 'rm -f -- "$reference"' EXIT
           python -m scripts.reference_preflight reference/checksums.json "$reference" | tee -a "$GITHUB_STEP_SUMMARY"
-          python -m scripts.update --live --subject-mode "$TTGT_SUBJECT_MODE" --reference "$reference" --state "$RUNNER_TEMP/ttgt-state" --report "$RUNNER_TEMP/ttgt-review.json" |
+          python -m scripts.update --live --subject-mode "$TTGT_SUBJECT_MODE" --layout-mode "$TTGT_LAYOUT_MODE" --reference "$reference" --state "$RUNNER_TEMP/ttgt-state" --report "$RUNNER_TEMP/ttgt-review.json" |
             tee -a "$GITHUB_STEP_SUMMARY"
       - name: Activate approved baseline semester snapshot
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'semester-publish'
