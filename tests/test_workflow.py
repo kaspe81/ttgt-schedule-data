@@ -37,3 +37,8 @@ class WorkflowTests(unittest.TestCase):
         yaml = CONFIG.read_text()
         self.assertIn("vars.TTGT_SUBJECT_MODE || 'guarded'", yaml)
         self.assertIn('--subject-mode "$TTGT_SUBJECT_MODE"', yaml)
+
+    def test_adaptive_layout_default_and_rollback_switch(self):
+        yaml = CONFIG.read_text()
+        self.assertIn("vars.TTGT_LAYOUT_MODE || 'adaptive'", yaml)
+        self.assertIn('--layout-mode "$TTGT_LAYOUT_MODE"', yaml)
