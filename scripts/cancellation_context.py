@@ -18,7 +18,7 @@ def word_match(a,b,vocabulary):
         return None
     short,long=sorted((a,b),key=len)
     if (len(short)>=3 and short.isalpha() and long.isalpha()
-            and short not in vocabulary and long.startswith(short)):
+            and (short==b or short not in vocabulary) and long.startswith(short)):
         return int(len(short)>=4),0
     return None
 
