@@ -4,6 +4,7 @@ from collections import Counter
 from datetime import datetime
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
@@ -83,7 +84,8 @@ def execute_case(c,p,ref_bytes,ref,golden):
             result=update.run(update.Publication(state),ref_bytes,
                 datetime.fromisoformat(c['date']+'T10:00:00+03:00'),
                 fetcher=lambda **_:Response(content,None,None),parser=parser,
-                approvals={'formatVersion':1,'approvals':[]})
+                approvals={'formatVersion':1,'approvals':[]},
+                subject_mode=os.environ.get('TTGT_TEST_SUBJECT_MODE','legacy'))
         local_published=(state/'public'/'replacements'/f"{c['date']}.json").exists()
     actual=captured.get('document')
     issues=Counter(x['code'] for x in result.get('issues',[]))

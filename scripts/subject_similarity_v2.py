@@ -1,4 +1,4 @@
-"""3.0.2.2 candidate only; the live resolver and shadow observer are unchanged.
+"""3.0.2.2 matching component; activated only by the explicit guarded mode.
 
 Use complete ordered token alignment and independent course evidence for
 substitute teachers. Compare lexical alternatives across the entire catalog

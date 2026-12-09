@@ -116,7 +116,7 @@ def assess(reference,text,semester,group,teachers,*,printed_teachers=False):
     The proposed candidate is a shadow result only, never a published lesson.
     """
     try:
-        baseline=reference.replacement_subject(text,semester,group,teachers,
+        baseline=reference.legacy_replacement_subject(text,semester,group,teachers,
                                                printed_teachers=printed_teachers)
     except Review as exc:
         error=str(exc)

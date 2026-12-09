@@ -1,46 +1,12 @@
-"""Exercise the guarded candidate through the real PDF pipeline, offline.
-
-Patch only inside this separate process; no production imports or repository
-writes. Preserve the authoritative resolver for the candidate's prior stages.
-"""
+"""Exercise the actual guarded resolver mode through isolated PDF pipelines."""
 import argparse
-from contextlib import contextmanager
-import copy
+import os
 from pathlib import Path
 import sys
 from unittest.mock import patch
-from weakref import WeakKeyDictionary
-
-from scripts.resolve import Reference,Review
 from scripts.real_fixtures import (archive_environment,official_environment,execute,
                                    ARCHIVE_TESTS,OFFICIAL_TESTS)
-from scripts.subject_similarity import assess
-from scripts.subject_similarity_v3 import GuardedMatcher
 from private_tests import synthetic_benchmark
-
-
-@contextmanager
-def isolated_candidate():
-    original=Reference.replacement_subject
-    matchers=WeakKeyDictionary()
-    def guarded(self,text,semester,group,teachers,*,printed_teachers=False):
-        if self not in matchers:
-            # The copied reference has the authoritative original method
-            # bound as an instance attribute, avoiding recursive patch calls.
-            proxy=copy.copy(self)
-            proxy.replacement_subject=original.__get__(proxy,Reference)
-            matchers[self]=GuardedMatcher(proxy)
-        matcher=matchers[self]
-        old=assess(matcher.reference,text,semester,group,teachers,
-                   printed_teachers=printed_teachers)
-        result=matcher.choose(text,semester,group,teachers,
-                   printed_teachers=printed_teachers,previous=old)
-        if result['subjectId'] is not None:return result['subjectId']
-        if result['method']=='complete_catalog_word_conflict':
-            raise Review('subject_content_conflict')
-        raise Review(old['error'] or 'unknown_subject')
-    with patch.object(Reference,'replacement_subject',guarded):
-        yield
 
 
 def main():
@@ -51,7 +17,7 @@ def main():
     p.add_argument('--corpus',type=Path)
     p.add_argument('--report',type=Path)
     a=p.parse_args()
-    with isolated_candidate():
+    with patch.dict(os.environ, {'TTGT_TEST_SUBJECT_MODE': 'guarded'}):
         if a.suite=='real':
             archive=execute(ARCHIVE_TESTS,archive_environment(a.fixtures))
             official=execute(OFFICIAL_TESTS,official_environment(a.fixtures,a.reference))
