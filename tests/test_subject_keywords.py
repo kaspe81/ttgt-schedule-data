@@ -7,6 +7,7 @@ import unittest
 from helpers import example_reference, lesson, row, document
 from scripts.resolve import Reference, base_version, resolve
 from scripts.subject_keywords import KeywordMatcher
+from scripts.cancellation_context import evidence, retry_cancellations
 
 G='Обеспечение грузовых перевозок (по видам транспорта)'
 B='Разработка объёмно-планировочных и конструктивных решений различных объектов капитального строительства'
@@ -15,6 +16,9 @@ U='Управление деят-ю структурного подраздел�
 O='Экономика отрасли'
 D='Теоретические основы построения и эксплуатации перегонных систем СЦБ и ЖАТ'
 S='Теоретические основы построения и эксплуатации станционных систем СЦБ и ЖАТ'
+
+B_WITNESS='Разраб объёмно-планировочных и констр решений различных объектов кап строит'
+P_WITNESS='Контроль за соблюдением технол дисциплиныпри экспл ПТ, С ДМ и оборудования'
 
 ROWS=(
  row(group='Д-3-2',pair='4',original='',change='Обесп ГП (по видам транспорта) Тюльпинова Ю.С.',room='232',row=31),
@@ -25,10 +29,13 @@ ROWS=(
 )
 
 
-def reference(mode='keyword'):
+def reference(mode='keyword', abbreviated_catalog=False):
     value=example_reference()
     value['groups']=[dict(id=g,name=g,course=4) for g in ('Д-3-2','С-3-1','ПМ-4-2','С-4-1','А-4-1')]
     value['subjects']=[dict(id=i,name=n) for i,n in zip('gbpuods',(G,B,P,U,O,D,S))]
+    if abbreviated_catalog:
+        next(s for s in value['subjects'] if s['id']=='b')['name']=B_WITNESS
+        next(s for s in value['subjects'] if s['id']=='p')['name']=P_WITNESS
     value['teachers']=[dict(id=i,name=n) for i,n in (
         ('ty','Тюльпинова Ю.С.'),('be','Березкина Т.А.'),('sa','Сафронова О.В.'),
         ('ko','Кочеткова Т.Г.'),('sy','Сырый А.А.'))]
@@ -87,6 +94,40 @@ class KeywordTests(unittest.TestCase):
         overrides,issues,_=resolve(reference(),document(wrong,day='2026-12-10',week=1))
         self.assertEqual(overrides,[])
         self.assertTrue(issues)
+
+    def test_corroboration_two_shortened_titles(self):
+        ref=reference(abbreviated_catalog=True)
+        a=ROWS[1];b=ROWS[2]
+        witnesses=[
+            row(group='С-3-1',pair='4',original='',change=B_WITNESS+' Березкина Т.А.',room='102',row=42),
+            row(group='ПМ-4-2',pair='1',original='',change=P_WITNESS+' Сафронова О.В.',room='102',row=50)]
+        overrides,issues,_=resolve(ref,document(a,b,*witnesses,day='2026-12-10',week=1))
+        self.assertEqual(issues,[])
+        actual={(r['groupId'],r['slot']):[l['subjectId'] for l in r['lessons']] for r in overrides}
+        self.assertEqual(actual,{('С-3-1','pair:1'):[],('С-3-1','pair:4'):['b'],
+            ('ПМ-4-2','pair:5'):[],('ПМ-4-2','pair:1'):['p']})
+        self.assertEqual(ref.subject_decisions['corroborated_cancellation'],2)
+
+    def test_corroboration_negative_controls(self):
+        witness=row(group='С-3-1',pair='4',original='',change=B_WITNESS+' Березкина Т.А.',room='102',row=42)
+        for label,original,addition in (
+            ('foreign title',dict(ROWS[1],original='Раз-ка объёмно-планиров и конструкт решений разл объектов капит ремонта Березкина Т.А.'),[witness]),
+            ('wrong teacher',dict(ROWS[1],original=ROWS[1]['original'].replace('Березкина Т.А.','Сафронова О.В.')),[witness]),
+            ('wrong pair',dict(ROWS[1],pair='2'),[witness]),
+            ('no witness',ROWS[1],[]),
+            ('wrong group',ROWS[1],[dict(witness,group='С-4-1')]),
+        ):
+            with self.subTest(label=label):
+                ref=reference(abbreviated_catalog=True)
+                overrides,issues,_=resolve(ref,document(original,*addition,day='2026-12-10',week=1))
+                self.assertTrue(any(i.get('row')==41 for i in issues))
+                self.assertEqual(ref.subject_decisions['corroborated_cancellation'],0)
+
+    def test_distinctive_witness_words(self):
+        vocab=KeywordMatcher(reference()).vocabulary
+        self.assertFalse(evidence('Теоретические основы построения и эксплуатации перегонных систем СЦБ и ЖАТ',
+                                  'Теоретические основы построения и эксплуатации станционных систем СЦБ и ЖАТ',vocab))
+        self.assertFalse(evidence('Системы СЦБ и ЖАТ','Системы СЦБ и ЖАТ',vocab))
 
     def test_guarded_default_unchanged(self):
         ref=reference('guarded')

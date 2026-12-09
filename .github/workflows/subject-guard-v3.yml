@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/subject_stress.py'
       - 'scripts/subject_keywords*.py'
+      - 'scripts/cancellation_context.py'
       - 'private_tests/dec10_keyword_regression.py'
       - 'scripts/subject_similarity*.py'
       - 'scripts/matching.py'
