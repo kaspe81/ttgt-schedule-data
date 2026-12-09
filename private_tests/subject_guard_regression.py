@@ -14,10 +14,12 @@ def main():
     p.add_argument('--fixtures',type=Path,required=True)
     p.add_argument('--reference',type=Path,required=True)
     p.add_argument('--suite',choices=('real','synthetic'),required=True)
+    p.add_argument('--layout-mode',choices=('strict','adaptive'),default='strict')
     p.add_argument('--corpus',type=Path)
     p.add_argument('--report',type=Path)
     a=p.parse_args()
-    with patch.dict(os.environ, {'TTGT_TEST_SUBJECT_MODE': 'guarded'}):
+    with patch.dict(os.environ, {'TTGT_TEST_SUBJECT_MODE': 'guarded',
+                                 'TTGT_TEST_LAYOUT_MODE': a.layout_mode}):
         if a.suite=='real':
             archive=execute(ARCHIVE_TESTS,archive_environment(a.fixtures))
             official=execute(OFFICIAL_TESTS,official_environment(a.fixtures,a.reference))

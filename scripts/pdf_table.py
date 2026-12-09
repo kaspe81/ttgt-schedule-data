@@ -111,7 +111,34 @@ def is_footer_page(page):
     ))
 
 
-def parse_pdf(content):
+def header_signature(values):
+    return tuple(key(v or '') for v in values)
+
+
+def can_reanchor_columns(table, expected_header):
+    """A changed grid needs its own complete, identical header and group anchor.
+
+    Never infer a column mapping from lesson text or carry a group across a
+    changed grid. This candidate intentionally handles only ruled tables.
+    """
+    if not expected_header or len(expected_header) != 5 or not all(expected_header):
+        return False
+    matrix = table.extract()
+    if len(matrix) < 2 or len(table.rows) != len(matrix):
+        return False
+    if len(matrix[0]) != 5 or header_signature(matrix[0]) != expected_header:
+        return False
+    if len(table.rows[0].cells) != 5 or not all(table.rows[0].cells):
+        return False
+    if len(matrix[1]) != 5 or len(table.rows[1].cells) != 5:
+        return False
+    if not table.rows[1].cells[0] or not table.rows[1].cells[1]:
+        return False
+    group = re.sub(r'\s+', '', tidy(matrix[1][0]).translate(DASHES))
+    return bool(GROUP.fullmatch(group) and PAIR.fullmatch(tidy(matrix[1][1])))
+
+
+def parse_pdf(content, *, adaptive_layout=False):
     document_date = None
     try:
         with pdfplumber.open(BytesIO(content)) as pdf:
@@ -121,6 +148,7 @@ def parse_pdf(content):
             document_date = week = previous_group = columns = None
             footer_found = False
             clipped_tail_group = None
+            reference_header = None
             for page in pdf.pages:
                 apply_visible_layout(page)
                 if not page.chars:
@@ -152,7 +180,9 @@ def parse_pdf(content):
                     else:
                         raise InvalidDocument('missing_column_geometry')
                 if columns is not None and any(abs(a - b) > 4 for a, b in zip(columns, centers)):
-                    raise InvalidDocument('inconsistent_page_columns')
+                    if (not adaptive_layout or clipped_tail_group
+                            or not can_reanchor_columns(table, reference_header)):
+                        raise InvalidDocument('inconsistent_page_columns')
                 columns = centers
                 group_right = min(box[0] for box in col_objects[1].cells if box)
                 footer_found = bool(re.search(r'\bдиспетчер\b', (page.extract_text() or '').casefold()))
@@ -187,6 +217,8 @@ def parse_pdf(content):
                     group, pair, original, change, room = values
                     if is_header(values) and not page_count and not found_header:
                         found_header = True
+                        if page.page_number == 1:
+                            reference_header = header_signature(values)
                         continue
                     if page.page_number == 1 and not found_header:
                         raise InvalidDocument('missing_table_header')

@@ -70,7 +70,7 @@ def expected_cells(c,ref,golden):
 def execute_case(c,p,ref_bytes,ref,golden):
     captured={}
     def parser(data):
-        doc=parse_pdf(data)
+        doc=parse_pdf(data, adaptive_layout=os.environ.get('TTGT_TEST_LAYOUT_MODE','strict')=='adaptive')
         captured['document']=doc
         return doc
     def track(*args,**kwargs):
@@ -85,7 +85,8 @@ def execute_case(c,p,ref_bytes,ref,golden):
                 datetime.fromisoformat(c['date']+'T10:00:00+03:00'),
                 fetcher=lambda **_:Response(content,None,None),parser=parser,
                 approvals={'formatVersion':1,'approvals':[]},
-                subject_mode=os.environ.get('TTGT_TEST_SUBJECT_MODE','legacy'))
+                subject_mode=os.environ.get('TTGT_TEST_SUBJECT_MODE','legacy'),
+                layout_mode=os.environ.get('TTGT_TEST_LAYOUT_MODE','strict'))
         local_published=(state/'public'/'replacements'/f"{c['date']}.json").exists()
     actual=captured.get('document')
     issues=Counter(x['code'] for x in result.get('issues',[]))
