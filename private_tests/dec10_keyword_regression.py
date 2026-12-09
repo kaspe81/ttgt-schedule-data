@@ -10,7 +10,9 @@ import hashlib
 import json
 from pathlib import Path
 from scripts.pdf_table import Document
-from scripts.resolve import Reference, resolve
+from scripts.resolve import Reference, resolve, parts, match_key
+from scripts.subject_similarity_v3 import GuardedMatcher
+from scripts.cancellation_context import evidence
 
 PDF_SHA='518cc5371872d26c9cd138f9a68076e5064607a0f8309d809dd195b1d51f35ea'
 TRANSCRIPT_BLOB='c10c5d547dbd6209df536f38fdd83ebb5324dee5'
@@ -33,6 +35,34 @@ def replay(value,doc):
     before={(x['groupId'],x['slot']):x['lessons'] for x in a}
     after={(x['groupId'],x['slot']):x['lessons'] for x in b}
     check(all(after.get(k)==v for k,v in before.items()),'previously_resolved_cells_changed')
+    # Emit only scoped Boolean/count evidence for the two owner-reported
+    # cancellations, not the private reference or other timetable entries.
+    for n,other in ((41,42),(54,50)):
+        row,witness=doc.rows[n-1],doc.rows[other-1]
+        group=new.catalog['group'][row['group']]
+        term=new.semester_on(doc.date)['id']
+        base,_=new.base_on(doc)
+        cell=base[group,'pair:'+row['pair']]
+        witness_key=(group,'pair:'+witness['pair'])
+        p=parts(row['original'],new)[0]
+        w=parts(witness['change'],new)[0]
+        teacher=new.unique('teacher',p['teachers'][0])[1]
+        guard=GuardedMatcher(new)
+        picked=guard.choose(w['subject'],term,group,[teacher],printed_teachers=True)
+        try:
+            legacy=new.legacy_replacement_subject(w['subject'],term,group,[teacher],printed_teachers=True)
+        except Exception:
+            legacy=None
+        ids={l['subjectId'] for l in cell if l['teacherIds']==[teacher]}
+        print('DEC10_DIAGNOSTIC '+json.dumps(dict(row=n,baseLessons=len(cell),
+              wholeGroup=all(not l['subgroup'] for l in cell),
+              teacherMatches=len(ids),witnessBaseEmpty=not base[witness_key],
+              witnessResolved=len(after.get(witness_key,[])),
+              witnessGuardMethod=picked['method'],witnessLegacyConfirmed=legacy in ids,
+              witnessGuardConfirmed=picked['subjectId'] in ids,
+              titleEvidence=evidence(p['subject'],w['subject'],new.keyword_matcher().vocabulary),
+              establishedCount=len(new.ids('subject',p['subject'])|new.contextual_subject_ids(p['subject'])),
+              confirmed=bool(ids and picked['subjectId'] in ids)),sort_keys=True),flush=True)
     check(len(b)==61 and not new_issues,'new_sheet_not_fully_resolved')
     base,_=new.base_on(doc)
     def key(n):
