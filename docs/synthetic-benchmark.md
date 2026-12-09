@@ -1,0 +1,7 @@
+# Synthetic corpus benchmark
+
+Twenty visibly artificial PDF documents generated deterministically from the ten original private PDFs, seed 20261209. The logical manifest fingerprint pins every source row, mutation, and page number to the delivered ZIP. PDF hashes distinguish byte-identical copies from content-identical rerenders. The workflow runs on trusted main only. It uses the same pinned reference and read-only archive access as the real regressions, and uses temporary state and a fake local fetcher. No requests to the college, no writes to Pages, no deployed artificial replacement files. No raw timetable text or private data in logs.
+
+Eight cross-year mixtures measure extraction and diagnostic behavior, not semantic accuracy. Seven clean/typo documents are compared with the earlier frozen Dec 7–9 published results, including donor cells. Five negative documents must block local publication with the expected error. Correct identity or explicit review is allowed for changed typo cells, but wrong accepted identities and wrong labeled shadow suggestions fail. Clean inputs are expected to verify. All twenty run even when individual cases fail. A separate benchmark failure must not block existing live updates until reviewed.
+
+Results are printed as CASE and SUMMARY JSON in the workflow logs. Never treat successful extraction as a correct replacement schedule. The older PDF material is not a valid semester reference. The synthetic corpus is not an unbiased accuracy estimate of real college sheets.
