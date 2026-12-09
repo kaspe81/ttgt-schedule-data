@@ -24,7 +24,9 @@ def fixture():
                     and s['weekday']==3 and s['slot']==pair)
         target['lessons']=[lesson('base-'+pair,subject=subject)]
     add('pair:2','technical')
-    add('pair:3','repair')
+    # Context for another subject on a different weekday; Tuesday pair 2 remains empty.
+    target=next(s for s in value['baseSlots'] if s['groupId']=='g1' and s['weekday']==1 and s['slot']=='pair:2')
+    target['lessons']=[lesson('base-repair',subject='repair')]
     value['baseVersion']=base_version(value)
     return data_bytes(value)
 
@@ -102,7 +104,7 @@ class RolloutTests(unittest.TestCase):
         before=(self.state/'public/manifest.json').read_bytes()
         with patch('scripts.subject_similarity_v3.GuardedMatcher.choose',side_effect=RuntimeError('test')):
             with self.assertRaisesRegex(RuntimeError,'test'):
-                self.update(document(),'guarded',content=b'new')
+                self.update(document(row(pair='2',original='',change='История Петров А.А.')),'guarded',content=b'new')
         self.assertEqual((self.state/'public/manifest.json').read_bytes(),before)
         self.assertEqual(read_json(self.state/'source-state.json')['lastDocument']['subjectMode'],'legacy')
 
@@ -113,10 +115,10 @@ class RolloutTests(unittest.TestCase):
         report=assess(ref,text,'2026','g1',['t1'],printed_teachers=True)
         self.assertIsNone(report['baseline'])
         self.assertEqual(ref.replacement_subject(text,'2026','g1',['t1'],printed_teachers=True),'technical')
-        self.assertEqual(ref.legacy_replacement_subject('Математика','2026','g1',['t1']),'s1')
+        self.assertEqual(ref.legacy_replacement_subject('Математика','2026','g1',['t1']),'s3')
 
     def test_guarded_mode_does_not_change_original_cancellation(self):
-        doc=document(row(pair='1',original='Математика Петров А.А.',change='снят',room=''))
+        doc=document(row(pair='1',original='История 1 п/гр Петров А.А.',change='снят',room=''))
         self.update(doc,'guarded')
         state=read_json(self.state/'source-state.json')['lastDocument']
         self.assertEqual(state['subjectDecisions'],{})
