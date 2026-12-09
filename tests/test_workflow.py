@@ -2,6 +2,8 @@ from pathlib import Path
 import re
 import unittest
 
+from scripts.update import selected_parser_version
+
 CONFIG = Path(__file__).resolve().parents[1] / '.github/workflows/update.yml'
 
 
@@ -33,12 +35,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('python -m scripts.semester_registry publish', yaml)
         self.assertIn('python -m scripts.semester_registry rollback', yaml)
 
-    def test_guarded_default_and_rollback_switch(self):
+    def test_released_subject_mode(self):
         yaml = CONFIG.read_text()
-        self.assertIn("vars.TTGT_SUBJECT_MODE || 'guarded'", yaml)
+        self.assertEqual(re.findall(r'^\s+TTGT_SUBJECT_MODE:\s*(.+)
+, yaml, re.M), ['keyword'])
         self.assertIn('--subject-mode "$TTGT_SUBJECT_MODE"', yaml)
 
-    def test_adaptive_layout_default_and_rollback_switch(self):
+    def test_released_layout_mode_and_version(self):
         yaml = CONFIG.read_text()
-        self.assertIn("vars.TTGT_LAYOUT_MODE || 'adaptive'", yaml)
+        self.assertEqual(re.findall(r'^\s+TTGT_LAYOUT_MODE:\s*(.+)
+, yaml, re.M), ['adaptive'])
         self.assertIn('--layout-mode "$TTGT_LAYOUT_MODE"', yaml)
+        self.assertEqual(selected_parser_version('keyword', 'adaptive'), '3.2.0')
