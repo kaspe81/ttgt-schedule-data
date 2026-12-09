@@ -16,15 +16,20 @@ from contextlib import redirect_stdout, redirect_stderr
 ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE_MANIFEST = ROOT / 'tests/fixtures/archive_cases.json'
 HISTORICAL_REFERENCE = 'a9eb8d03c4774a9237c69ebea0c30f9d6e5e02a5d82ab80b87914193f7dbaa8f'
-ARCHIVE_TESTS = (
-    'test_archival_pdfs.ArchivalPDFTests.test_archival_pdf_extraction',
-)
+ARCHIVE_TESTS = ('real_documents.ArchiveTests.test_exact_archival_pdf_extraction',)
 OFFICIAL_TESTS = (
-    'test_official_teacher_history.OfficialTeacherHistoryTests.test_three_editions_publish_one_new_teacher_with_two_source_records',
-    'test_pdf.LocalOfficialTest.test_all_52_rows_and_compatible_overrides',
-    'test_pdf.LocalOfficialTest.test_dec4_abbreviations_and_split_slot',
-    'test_pdf.LocalOfficialTest.test_dec7_clipped_cells_and_contextual_replacements',
+    'real_documents.OfficialTests.test_dec1_independent_transcript_and_all_52_semantics',
+    'real_documents.OfficialTests.test_dec7_clipped_cells_and_contextual_replacements',
+    'real_documents.OfficialTests.test_dec8_split_pair_and_abbreviations',
+    'real_documents.OfficialTests.test_dec9_approval_and_four_document_publication_history',
 )
+DEC9_SHA = '93a9e92392da206d6de9d6d68cea372237c42b454addd35f9a453a4dc5a07c95'
+TRANSCRIPT_BLOB = 'fdbc87877f675bca839e80725beb26f9f5494d0a'
+PUBLISHED = {
+    '07':'45c0df6c6c177435d033068f6e47c32d673b07e980bcb23c5006fc1e876dac4f',
+    '08':'7b546cf4c162b18a10229e9d3693540fad266ec91b720afcc629ae7f88ad33e9',
+    '09':'d1a8274c89b7c60d6816d575d9a851f568af097f291685ae18496398def73c8d',
+}
 
 
 class FixtureError(ValueError):
@@ -67,46 +72,54 @@ def official_environment(root, reference):
     index = archive_index(root)
     manifest = json.loads(ARCHIVE_MANIFEST.read_bytes())
     dates = {case['date']: case['sha256'] for case in manifest if 'date' in case}
+    dates['2026-12-09'] = DEC9_SHA
     result = {}
     missing = []
-    for day, key in [('2026-12-01', 'TTGT_TEST_PDF'), ('2026-12-07', 'TTGT_TEST_DEC7_PDF')]:
-        path = index.get(dates[day])
+    for day in ('01','07','08','09'):
+        path = index.get(dates.get('2026-12-'+day))
         if path is None:
-            missing.append(day + ' original PDF')
+            missing.append('2026-12-'+day+' original PDF')
         else:
-            result[key] = str(path)
+            result['TTGT_TEST_'+day] = str(path)
     official = root/'official'
     if official.is_symlink():
         raise FixtureError('Invalid official fixture directory')
-    for key, name in (
-        ('TTGT_TEST_DEC4_PDF', '2026-12-04.pdf'),
-        ('TTGT_TEST_TRANSCRIPT', '2026-12-01-transcript.json'),
-        ('TTGT_TEST_SNAPSHOT', '2026-12-01-snapshot.json'),
-    ):
+    files = {'TTGT_TEST_TRANSCRIPT':'2026-12-01-transcript.json',
+             **{'TTGT_TEST_PUBLISHED_'+day:'2026-12-'+day+'-published.json' for day in PUBLISHED}}
+    for key,name in files.items():
         try:
-            result[key] = str(required_file(official/name, name))
+            result[key] = str(required_file(official/name,name))
         except FixtureError:
             missing.append(name)
     if missing:
-        raise FixtureError('Required original fixtures missing: ' + ', '.join(missing))
-    reference = required_file(reference, 'historical reference.json')
+        raise FixtureError('Required original fixtures missing: '+', '.join(missing))
+    reference = required_file(reference,'historical reference.json')
     if sha(reference) != HISTORICAL_REFERENCE:
         raise FixtureError('Historical reference SHA-256 mismatch; do not use a new semester base')
+    data = Path(result['TTGT_TEST_TRANSCRIPT']).read_bytes()
+    blob = hashlib.sha1(f'blob {len(data)}\0'.encode()+data).hexdigest()
+    if blob != TRANSCRIPT_BLOB:
+        raise FixtureError('Independent transcript Git blob mismatch')
+    for day,expected in PUBLISHED.items():
+        if sha(Path(result['TTGT_TEST_PUBLISHED_'+day])) != expected:
+            raise FixtureError('Previously published payload SHA-256 mismatch: 2026-12-'+day)
     result['TTGT_TEST_REFERENCE'] = str(reference)
     return result
 
 
 def execute(names, environment):
-    # The skipUnless decorators in the old suites read environment at import.
+    # Private regressions are explicit, mandatory, and not public test discovery.
     os.environ.update(environment)
-    sys.path.insert(0, str(ROOT/'tests'))
+    sys.path.insert(0, str(ROOT/'private_tests'))
     # Never emit private row contents, even if an assertion fails.
     stream = io.StringIO()
     with redirect_stdout(stream), redirect_stderr(stream):
         suite = unittest.defaultTestLoader.loadTestsFromNames(names)
         result = unittest.TextTestRunner(stream=stream, verbosity=0).run(suite)
-    counts = dict(tests=result.testsRun, passed=result.testsRun-len(result.skipped)
-                  -len(result.failures)-len(result.errors)-len(result.unexpectedSuccesses),
+    failed_parents = {getattr(test, 'test_case', test).id()
+                      for test, _ in result.failures + result.errors + result.skipped}
+    counts = dict(tests=result.testsRun, passed=max(0,result.testsRun-len(failed_parents)
+                  -len(result.unexpectedSuccesses)),
                   skipped=len(result.skipped), failures=len(result.failures),
                   errors=len(result.errors), unexpectedSuccesses=len(result.unexpectedSuccesses))
     print(json.dumps(counts, sort_keys=True))

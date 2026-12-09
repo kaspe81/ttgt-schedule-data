@@ -1,47 +1,48 @@
-# Automatic real-document regression
+# Mandatory real-document regressions
 
-The public parser repository deliberately excludes original replacement PDFs,
-manual transcriptions and the historical full reference. The five conditional
-tests in the ordinary pull-request suite are not proof of real-PDF coverage.
+The public unittest discovery suite is independent of private documents and
+contains no conditional archival skips. The trusted-main workflow **Real
+document regression (private fixtures)** separately executes exactly five
+mandatory offline regression tests on every main push and on manual runs.
+No PDF or reference data is uploaded as a public artifact. The read-only
+token TTGT_FIXTURE_READ_TOKEN reads kaspe81/ttgt-schedule-tests only.
 
-A separate trusted-main workflow, Real document regression (private fixtures),
-runs on every push to main and manually. It must not be enabled on pull-request
-code or publish files/artifacts. The five specific tests must execute without
-skips to pass. Missing files, missing read access, changed archive hashes, a
-wrong historical base, errors or skips fail the workflow. The existing live
-publication workflow is independent until this setup has been verified.
+## Sources and coverage
 
-## One-time setup
+- Nine original PDFs (2024–2026) retain the previous exact row hashes,
+  including the invalid printed weekday test.
+- December 1: a new 52-row transcript was independently transcribed from the
+  visible two-page original, not from the parser. All 52 positions, all
+  printed fields (text typography normalized), and the actual subject,
+  teacher, room and cancellation outcomes are checked against the pinned
+  historical timetable. Three partial subgroup cancellations preserve the
+  other lesson. Four ambiguous room labels remain unresolved.
+- December 7: original clipped cells, acronym, continuation and cancellation
+  assertions are retained unchanged in substance.
+- December 8 replaces the unavailable December 4 PDF for the real split-pair,
+  abbreviation and moved-lesson assertions.
+- December 9: footer-only second page, exact approval, before/after
+  publication safety, additional-teacher identity and deduplicated evidence.
+  End-to-end publication of Dec 1, 7, 8, 9 is exercised in a temporary state.
+  All 129 published overrides of Dec 7–9 are compared byte-for-byte against
+  the pre-existing frozen server outputs in the private repository.
 
-1. Create a PRIVATE repository kaspe81/ttgt-schedule-tests with a main branch.
-   Put the unchanged original archive PDFs in archive/ (filenames are not
-   significant; their exact SHA-256 hashes are in tests/fixtures/archive_cases.json).
-2. Put the original PDF of 4 December 2026 in official/2026-12-04.pdf, the
-   original independently checked 1 December transcription in
-   official/2026-12-01-transcript.json and the original independently checked
-   app comparison snapshot in official/2026-12-01-snapshot.json. Do not create
-   replacements for these two JSON files using the parser being tested.
-3. Create a fine-grained GitHub token restricted to that private repository,
-   Contents read-only. Save it as TTGT_FIXTURE_READ_TOKEN in the Actions
-   secrets of ttgt-schedule-data. Never paste the token into chat or Git.
-4. Trigger Real document regression (private fixtures) on main. The exact
-   archive test is independent of the four official regressions.
+The lost Dec 4 original and the historical Dec 1 client override snapshot
+could not be recovered. The new Dec 1 assertions are an independent
+reconstruction from the PDF and the pinned base timetable from APK v1.3.3,
+not a claim of recovering the original client snapshot. Previously published
+server outputs are regression oracles, not independent proof of correctness.
+Do not update goldens simply to make the tests pass.
 
-Existing TTGT_REFERENCE_1..5 and checksums reconstruct the approved historical
-reference without copying it to the public repository. Before rotating those
-secrets, store the exact historical reference in the private repository as
-official/reference.json. Its SHA-256 must be
-a9eb8d03c4774a9237c69ebea0c30f9d6e5e02a5d82ab80b87914193f7dbaa8f.
-The workflow will prefer that file and never accept a different reference
-for these historical tests. It does not expose the reference or assertion
-contents in public output.
+Fixture files under archive/ are located by SHA-256, including the Dec 9
+original. The transcript Git blob and frozen published JSON SHA-256 values
+are pinned in scripts/real_fixtures.py. All required files and the historical
+reference must exist and match. Missing data, changed data, any failure or
+skip in the private suite is a workflow failure. A separate public workflow
+success is not evidence that the five private tests ran.
 
-Local diagnosis may use the existing documented environment variables and
-unittest commands, against the same immutable originals. Do not regenerate
-expected data merely to make a failing test pass. Extend the archive only
-with independently reviewed expected extraction/semantic results.
-
-The new workflow is a separate check, not a proof of pre-merge or live
-publication gating. After its first fully successful run, connect it to the
-trusted release gate; do not disrupt current publication while the private
-inputs are absent.
+Before rotating TTGT_REFERENCE_1..5, retain the exact historical reference
+securely in official/reference.json of the private repository. Its
+SHA-256 is a9eb8d03c4774a9237c69ebea0c30f9d6e5e02a5d82ab80b87914193f7dbaa8f.
+The current reference secrets are an alternative while the hash matches.
+No changes to live publication or Android are made by this test workflow.
