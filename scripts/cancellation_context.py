@@ -76,9 +76,13 @@ def evidence(left,right,vocabulary):
 
 
 def retry_cancellations(reference,document,changes,base,overrides,issues,semester):
-    """Only independent, clean, legacy-recognized addition rows are witnesses."""
+    """Only independent, clean, 3.1.0-confirmed addition rows are witnesses."""
     if reference.subject_mode!='keyword':return overrides,issues
     resolved={(o['groupId'],o['slot']):o for o in overrides}
+    # Reuse the full production 3.1.0 guard, not just its older legacy
+    # subcomponent, to independently validate a successful first-pass witness.
+    from scripts.subject_similarity_v3 import GuardedMatcher
+    guard=GuardedMatcher(reference)
     failed={n for issue in issues for n in issue.get('rows',[issue.get('row')])}
     witnesses={}
     for key,rows in changes.items():
@@ -94,8 +98,8 @@ def retry_cancellations(reference,document,changes,base,overrides,issues,semeste
             if (p['subgroup'] or len(p['teachers'])!=1
                     or not reference.confirmed_teacher(p['teachers'][0])):continue
             teacher=reference.unique('teacher',p['teachers'][0])[1]
-            subject=reference.legacy_replacement_subject(p['subject'],semester,key[0],[teacher],
-                                                          printed_teachers=True)
+            subject=guard.choose(p['subject'],semester,key[0],[teacher],
+                                 printed_teachers=True)['subjectId']
             if subject!=lessons[0]['subjectId'] or [teacher]!=lessons[0]['teacherIds']:continue
         except Review:
             continue
@@ -111,6 +115,7 @@ def retry_cancellations(reference,document,changes,base,overrides,issues,semeste
         row=changes[key][0]
         if (key in resolved or not CANCEL.fullmatch(row['change']) or row['room']
                 or len(base[key])!=1 or base[key][0]['subgroup']):
+            reference.subject_decisions['cancellation_rejected_slot_shape']+=1
             remaining.append(issue);continue
         prior=base[key][0]
         try:
@@ -135,12 +140,15 @@ def retry_cancellations(reference,document,changes,base,overrides,issues,semeste
             # is not present in the current sheet.
             competitors={s for s in allowed if s!=identity
                          and evidence(printed,matcher.names[s],matcher.vocabulary)}
-            if matched!={identity} or competitors:raise Review('insufficient_corroboration')
+            if not variants:raise Review('no_independent_witness')
+            if matched!={identity}:raise Review('witness_title_mismatch')
+            if competitors:raise Review('competing_subject')
             # Reject if a complete catalog word points outside the witness
             # title (prefix comparisons already reject complete other words).
             group=reference.unique('group',row['group'])[0]
             parent=source_id('override',f'{document.date}/{group}/{key[1]}')
-        except Review:
+        except Review as exc:
+            reference.subject_decisions['cancellation_rejected_'+str(exc)]+=1
             remaining.append(issue);continue
         overrides.append(dict(id=parent,date=str(document.date),groupId=key[0],slot=key[1],lessons=[]))
         resolved[key]=overrides[-1]
