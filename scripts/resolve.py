@@ -478,5 +478,9 @@ def resolve(reference, document, teacher_from_sheet=None):
             if len(rows) > 1:
                 issue['rows'] = [row['row'] for row in rows]
             issues.append(issue)
+    if reference.subject_mode == 'keyword':
+        from scripts.cancellation_context import retry_cancellations
+        overrides, issues = retry_cancellations(reference, document, changes, base,
+                                                   overrides, issues, semester)
     warnings.extend(added_conflicts(base, overrides, dateslots))
     return overrides, issues, warnings
