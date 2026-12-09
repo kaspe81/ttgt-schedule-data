@@ -1,0 +1,78 @@
+name: Subject semantic guard 3.0.2.3
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/subject_stress.py'
+      - 'scripts/subject_similarity*.py'
+      - 'scripts/matching.py'
+      - 'scripts/resolve.py'
+      - 'reference/checksums.json'
+      - 'private_tests/subject_guard_regression.py'
+      - '.github/workflows/subject-guard-v3.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  subject-guard:
+    # Never expose private fixtures or reference secrets to pull request code.
+    if: github.repository == 'kaspe81/ttgt-schedule-data' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements.txt reportlab==4.4.9
+      - name: Require private archive access
+        env:
+          GH_TOKEN: ${{ secrets.TTGT_FIXTURE_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Private archive not configured: TTGT_FIXTURE_READ_TOKEN is missing."
+            exit 1
+          fi
+          [[ "$(gh api repos/kaspe81/ttgt-schedule-tests --jq .private)" == true ]]
+      - name: Checkout private test data
+        id: fixtures
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: kaspe81/ttgt-schedule-tests
+          ref: main
+          token: ${{ secrets.TTGT_FIXTURE_READ_TOKEN }}
+          path: .private-fixtures
+          persist-credentials: false
+      - name: Measure guard and run candidate through real and synthetic PDFs
+        if: always() && steps.fixtures.outcome == 'success'
+        env:
+          TTGT_REFERENCE_1: ${{ secrets.TTGT_REFERENCE_1 }}
+          TTGT_REFERENCE_2: ${{ secrets.TTGT_REFERENCE_2 }}
+          TTGT_REFERENCE_3: ${{ secrets.TTGT_REFERENCE_3 }}
+          TTGT_REFERENCE_4: ${{ secrets.TTGT_REFERENCE_4 }}
+          TTGT_REFERENCE_5: ${{ secrets.TTGT_REFERENCE_5 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          reference=$(mktemp "$RUNNER_TEMP/ttgt-historical-reference.XXXXXX")
+          trap 'rm -f -- "$reference"' EXIT
+          if [[ -f .private-fixtures/official/reference.json && ! -L .private-fixtures/official/reference.json ]]; then
+            cp -- .private-fixtures/official/reference.json "$reference"
+          else
+            python -m scripts.reference_preflight reference/checksums.json "$reference"
+          fi
+          unset TTGT_REFERENCE_1 TTGT_REFERENCE_2 TTGT_REFERENCE_3 TTGT_REFERENCE_4 TTGT_REFERENCE_5
+          # Run every suite even if one exposes an unsafe result.
+          failure=0
+          python -m scripts.subject_similarity_v3_benchmark --reference "$reference" --report "$RUNNER_TEMP/ttgt-subject-v3.json" || failure=1
+          python -m private_tests.subject_guard_regression --fixtures .private-fixtures --reference "$reference" --suite real || failure=1
+          python -m private_tests.subject_guard_regression --fixtures .private-fixtures --reference "$reference" --suite synthetic --corpus "$RUNNER_TEMP/ttgt-guard-corpus" --report "$RUNNER_TEMP/ttgt-guard-pdfs.json" || failure=1
+          exit "$failure"
+      - name: Remove private data
+        if: always()
+        run: rm -rf -- .private-fixtures "$RUNNER_TEMP/ttgt-subject-v3.json" "$RUNNER_TEMP/ttgt-guard-corpus" "$RUNNER_TEMP/ttgt-guard-pdfs.json"
