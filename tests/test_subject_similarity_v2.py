@@ -31,7 +31,7 @@ class CandidateTests(unittest.TestCase):
 
     def test_two_missing_letters_in_same_word(self):
         ref=reference(['Техническое обслуживание оборудования'])
-        r=self.choose(ref,'Техническое обслжване оборудования')
+        r=self.choose(ref,'Техническое обслжвание оборудования')
         self.assertEqual(r['subjectId'],'new0')
         self.assertEqual(r['method'],'direct')
 
@@ -64,9 +64,9 @@ class CandidateTests(unittest.TestCase):
             self.assertIsNone(self.choose(ref,text)['subjectId'])
 
     def test_existing_real_word_not_a_typo(self):
-        path=alignment(('ремонт','вагонов'),('ремонт','вагона'))
+        path=alignment(('ремонт','оборудование'),('ремонт','оборудования'))
         self.assertIsNotNone(path)
-        self.assertFalse(eligible(path,{'вагонов'},'direct'))
+        self.assertFalse(eligible(path,{'оборудование'},'direct'))
 
     def test_existing_ambiguity_not_overridden(self):
         ref=reference(['Техническое обслуживание оборудования'])
