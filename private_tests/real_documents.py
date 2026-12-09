@@ -12,7 +12,7 @@ import tempfile
 import unittest
 import unicodedata
 
-from scripts.pdf_table import InvalidDocument, parse_pdf
+from scripts.pdf_table import InvalidDocument, parse_pdf as read_pdf
 from scripts.resolve import Reference, digest, resolve
 from scripts.download import Response
 from scripts.update import Publication, run, validate_public
@@ -29,11 +29,19 @@ def reference():
 def subject_mode():
     return os.environ.get('TTGT_TEST_SUBJECT_MODE', 'legacy')
 
+def layout_mode():
+    return os.environ.get('TTGT_TEST_LAYOUT_MODE', 'strict')
+
+
+def parse_pdf(content):
+    return read_pdf(content, adaptive_layout=layout_mode() == 'adaptive')
+
+
 def publish(work, ref, day, *, approvals=None):
     data = pdf(day)
     return run(Publication(work), ref, datetime.fromisoformat('2026-12-'+day+'T10:00:00+03:00'),
                fetcher=lambda **_: Response(data, None, None), approvals=approvals,
-               subject_mode=subject_mode())
+               subject_mode=subject_mode(), layout_mode=layout_mode())
 
 def normalized(value):
     # Compare visible letters and digits independently of PDF line breaks,
