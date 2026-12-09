@@ -7,9 +7,10 @@ targets, date/pair validation, rooms, teachers or subgroup structure.
 The original legacy method is still the baseline used by all experiments.
 No fallback on unexpected errors; the job fails before saving new state.
 
-The workflow variable TTGT_SUBJECT_MODE accepts guarded or legacy. During
-the initial integration the default is legacy; only after the actual guarded
-pipeline regression succeeds may the default be changed. Invalid values
+The workflow variable TTGT_SUBJECT_MODE accepts guarded or legacy. The scheduled and manual live workflow defaults to guarded after the
+successful integration gate (run 48262388977, commit abfbc3dbac1e5f5eeec8f00d6267f57270e83a62).
+Local Python callers and the standalone CLI still default to legacy unless
+explicitly selected. An explicit repository variable overrides the workflow default. Invalid values
 fail before source access. The selected mode and code are included in the
 parser key, so a change requires an ordinary unconditional recheck rather
 than trusting a stale HTTP 304. Public parserVersion identifies the running
