@@ -83,11 +83,14 @@ def main():
     original=generate(ref)
     if len(original)!=10000 or stable([c.__dict__ for c in original])!=FROZEN:
         raise SystemExit('frozen stress corpus changed')
+    # Reproduce historical evaluation order: contextual defaultdict lookups
+    # during v2 evaluation affect the challenge generator's input keys.
+    # The guard only vetoes results, so comparison performs the same lookups.
+    first=compare(ref,original)
+    print('V3_FROZEN '+json.dumps(first,sort_keys=True),flush=True)
     fresh=fresh_cases(ref,original)
     if len(fresh)!=2600 or stable([c.__dict__ for c in fresh])!=FRESH:
         raise SystemExit(f'frozen challenge corpus changed: {len(fresh)} cases, {stable([c.__dict__ for c in fresh])}')
-    first=compare(ref,original)
-    print('V3_FROZEN '+json.dumps(first,sort_keys=True),flush=True)
     second=compare(ref,fresh)
     print('V3_FRESH '+json.dumps(second,sort_keys=True),flush=True)
     total=Counter(first['models']['guarded_v3']['total'])+Counter(second['models']['guarded_v3']['total'])
