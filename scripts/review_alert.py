@@ -52,6 +52,18 @@ def issue_for(report):
             names = subject.get('candidates', [])[:10]
             lines.append('    Возможные соответствия: '
                          + (safe('; '.join(names), 500) if names else 'нет'))
+    shadow = report.get('subjectShadow')
+    if isinstance(shadow, dict) and shadow.get('status') == 'observed' and shadow.get('details'):
+        lines += ['', 'Теневой эксперимент 3.0 (не изменяет расписание):']
+        for item in shadow['details'][:30]:
+            lines.append('    Строка ' + safe(item['row'], 10) + ': ' + safe(item['printed']))
+            for candidate in item.get('ranked', [])[:3]:
+                proposed = candidate['subjectId'] == item.get('proposedSubjectId')
+                lines.append('      ' + safe(candidate['name']) + ' — ' +
+                             safe(candidate['score'], 4) + '%' +
+                             (' (экспериментальный кандидат)' if proposed else ''))
+            if not item.get('ranked'):
+                lines.append('      Нет подтверждённых кандидатов в контексте группы и преподавателя.')
     lines += ['', 'Последняя подтверждённая версия сохранена.',
               'После исправления очередная плановая проверка повторно обработает PDF.']
     return title, '\n'.join(lines)[:50000], marker
