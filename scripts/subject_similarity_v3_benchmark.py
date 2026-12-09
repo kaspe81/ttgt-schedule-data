@@ -85,7 +85,7 @@ def main():
         raise SystemExit('frozen stress corpus changed')
     fresh=fresh_cases(ref,original)
     if len(fresh)!=2600 or stable([c.__dict__ for c in fresh])!=FRESH:
-        raise SystemExit('frozen challenge corpus changed')
+        raise SystemExit(f'frozen challenge corpus changed: {len(fresh)} cases, {stable([c.__dict__ for c in fresh])}')
     first=compare(ref,original)
     print('V3_FROZEN '+json.dumps(first,sort_keys=True),flush=True)
     second=compare(ref,fresh)
