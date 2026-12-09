@@ -15,6 +15,7 @@ from scripts.semester_calendar import CALENDAR_FILE, load_calendar
 from scripts.academic_calendar import CALENDAR_FILE as ACADEMIC_FILE, load as load_academic
 from scripts.academic_periods import PERIODS_FILE, build as build_periods, validate as validate_periods
 from scripts.semester_registry import DIRECTORY as SEMESTER_DIRECTORY, validate_registry
+from scripts.subject_shadow import observe as observe_subjects, remember as remember_subject_shadow
 
 FORMAT = 1
 PARSER = '2.1.3'
@@ -29,7 +30,7 @@ def parser_key(reference_payload, merges, approvals=None):
     hasher.extend(data_bytes(merges))
     hasher.extend(data_bytes(approvals if approvals is not None else load_approvals()))
     for name in ('download.py', 'pdf_table.py', 'pdf_visibility.py', 'matching.py', 'additional_teachers.py',
-                 'resolve.py', 'update.py', 'replacement_approvals.py'):
+                 'resolve.py', 'update.py', 'replacement_approvals.py', 'subject_shadow.py', 'subject_similarity.py'):
         hasher.extend(Path(__file__).with_name(name).read_bytes())
     hasher.extend(Path(__file__).parent.parent.joinpath('requirements.txt').read_bytes())
     return f'{PARSER}:{digest(hasher)}'
@@ -274,6 +275,22 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf, *,
             current['date'] = status['lastDocumentDate'] = str(exc.date)
         issues.append({'code': str(exc)})
 
+    # The experiment is deliberately isolated from the authoritative outcome.
+    # A bug in shadow scoring must not prevent a verified sheet from publishing.
+    shadow = None
+    if document is not None:
+        try:
+            shadow = observe_subjects(reference, document, issues)
+        except Exception:
+            shadow = dict(formatVersion=1, mode='shadow', publicationReady=False,
+                          status='error', counts={}, details=[])
+        try:
+            remember_subject_shadow(state, shadow, sha=sha, base_version=reference.version,
+                                    parser_key=version, day=current['date'])
+        except Exception:
+            shadow = dict(formatVersion=1, mode='shadow', publicationReady=False,
+                          status='error', counts={}, details=[])
+
     day = current['date']
     if issues and day in publication.entries:
         old = read_json(publication.public / publication.entries[day]['path'])
@@ -307,6 +324,7 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf, *,
     return dict(status, issues=issues, warnings=warnings, rows=rows,
                 reviewDetails=review_details(reference, rows, issues),
                 appliedApprovals=applied_approvals, approvalBaseVersion=reference.version,
+                subjectShadow=shadow,
                 additionalTeachers=teacher_directory.public_records(additional_ids(overrides)))
 
 
@@ -355,6 +373,8 @@ def main():
             report = run(Publication(Path(isolated)), args.reference.read_bytes(), now, fetcher=local_fetch)
     if args.report:
         write_json(args.report, report)
+    if shadow := report.get('subjectShadow'):
+        print(json.dumps({'subjectShadow': shadow['status'], **shadow['counts']}, ensure_ascii=False))
     print(json.dumps({key: report[key] for key in ('processingStatus', 'lastDocumentDate',
                                                   *EMPTY_COUNTS, 'nextRequestAt')
                       if key in report}, ensure_ascii=False))
