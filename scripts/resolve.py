@@ -83,11 +83,12 @@ def parts(text, reference):
 
 class Reference:
     def __init__(self, value, *, subject_mode='legacy'):
-        if subject_mode not in ('legacy', 'guarded'):
+        if subject_mode not in ('legacy', 'guarded', 'keyword'):
             raise ValueError('invalid_subject_mode')
         self.subject_mode = subject_mode
         self.subject_decisions = Counter()
         self._subject_guard = None
+        self._keyword_matcher = None
         self.version = value['baseVersion']
         if self.version != base_version(value):
             raise ValueError('Reference checksum mismatch')
@@ -149,6 +150,12 @@ class Reference:
         return {self.catalog['subject'][name]
                 for name in self.matchers['subject'].contextual_candidates(text)}
 
+    def keyword_matcher(self):
+        if self._keyword_matcher is None:
+            from scripts.subject_keywords import KeywordMatcher
+            self._keyword_matcher = KeywordMatcher(self)
+        return self._keyword_matcher
+
     def replacement_subject(self, text, semester, group, teachers, *, printed_teachers=False):
         if self.subject_mode == 'legacy':
             return self.legacy_replacement_subject(text, semester, group, teachers,
@@ -162,6 +169,14 @@ class Reference:
         old = assess(self, text, semester, group, teachers, printed_teachers=printed_teachers)
         result = self._subject_guard.choose(text, semester, group, teachers,
                                            printed_teachers=printed_teachers, previous=old)
+        if (self.subject_mode == 'keyword' and result['subjectId'] is None
+                and old['error'] in ('unknown_subject', 'unconfirmed_subject')
+                and result['method'] != 'complete_catalog_word_conflict'):
+            identity = self.keyword_matcher().replacement(
+                text, semester, group, teachers, printed_teachers)
+            if identity is not None:
+                self.subject_decisions['keyword_replacement'] += 1
+                return identity
         self.subject_decisions[result['method']] += 1
         if result['subjectId'] is not None:
             return result['subjectId']
@@ -237,6 +252,16 @@ def original_ids(reference, base, field):
             if not subjects and all(reference.confirmed_teacher(name) for name in part['teachers']):
                 subjects = reference.contextual_subject_ids(part['subject'])
             target = select_original(possible, set.union(*teachers), subjects, part['subgroup'])
+            if (target is None and not subjects and reference.subject_mode == 'keyword'
+                    and all(reference.confirmed_teacher(name) for name in part['teachers'])):
+                # The exact date/week/group/pair and printed teacher are
+                # independently confirmed. Do not repair wrong pair numbers.
+                allowed = {lesson['subjectId'] for lesson in possible}
+                identity = reference.keyword_matcher().choose(part['subject'], allowed)
+                if identity is not None:
+                    target = select_original(possible, set.union(*teachers), {identity}, part['subgroup'])
+                    if target is not None:
+                        reference.subject_decisions['keyword_original'] += 1
         if target is None or target['id'] in selected:
             raise Review('original_not_uniquely_identified')
         selected[target['id']] = target
