@@ -32,3 +32,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertLess(yaml.index('name: Withdraw server semester'), yaml.index('name: Preserve verified history'))
         self.assertIn('python -m scripts.semester_registry publish', yaml)
         self.assertIn('python -m scripts.semester_registry rollback', yaml)
+
+    def test_guarded_default_and_rollback_switch(self):
+        yaml = CONFIG.read_text()
+        self.assertIn("vars.TTGT_SUBJECT_MODE || 'guarded'", yaml)
+        self.assertIn('--subject-mode "$TTGT_SUBJECT_MODE"', yaml)
