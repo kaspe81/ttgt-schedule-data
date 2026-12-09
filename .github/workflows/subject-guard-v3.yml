@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'scripts/subject_stress.py'
+      - 'scripts/subject_keywords*.py'
+      - 'private_tests/dec10_keyword_regression.py'
       - 'scripts/subject_similarity*.py'
       - 'scripts/matching.py'
       - 'scripts/resolve.py'
@@ -22,7 +24,7 @@ jobs:
     # Never expose private fixtures or reference secrets to pull request code.
     if: github.repository == 'kaspe81/ttgt-schedule-data' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -78,7 +80,11 @@ jobs:
           python -m private_tests.subject_guard_regression --fixtures .private-fixtures --reference "$reference" --suite synthetic --corpus "$RUNNER_TEMP/ttgt-guard-corpus" --report "$RUNNER_TEMP/ttgt-guard-pdfs.json" || failure=1
           python -m private_tests.subject_guard_regression --fixtures .private-fixtures --reference "$reference" --suite real --layout-mode adaptive || failure=1
           python -m private_tests.subject_guard_regression --fixtures .private-fixtures --reference "$reference" --suite synthetic --layout-mode adaptive --corpus "$RUNNER_TEMP/ttgt-layout-corpus" --report "$RUNNER_TEMP/ttgt-layout-pdfs.json" || failure=1
+          python -m private_tests.dec10_keyword_regression --fixtures .private-fixtures --reference "$reference" || failure=1
+          python -m scripts.subject_keywords_benchmark --reference "$reference" || failure=1
+          python -m private_tests.subject_guard_regression --fixtures .private-fixtures --reference "$reference" --suite real --layout-mode adaptive --subject-mode keyword || failure=1
+          python -m private_tests.subject_guard_regression --fixtures .private-fixtures --reference "$reference" --suite synthetic --layout-mode adaptive --subject-mode keyword --corpus "$RUNNER_TEMP/ttgt-keyword-corpus" --report "$RUNNER_TEMP/ttgt-keyword-pdfs.json" || failure=1
           exit "$failure"
       - name: Remove private data
         if: always()
-        run: rm -rf -- .private-fixtures "$RUNNER_TEMP/ttgt-subject-v3.json" "$RUNNER_TEMP/ttgt-guard-corpus" "$RUNNER_TEMP/ttgt-guard-pdfs.json" "$RUNNER_TEMP/ttgt-layout-corpus" "$RUNNER_TEMP/ttgt-layout-pdfs.json"
+        run: rm -rf -- .private-fixtures "$RUNNER_TEMP/ttgt-subject-v3.json" "$RUNNER_TEMP/ttgt-guard-corpus" "$RUNNER_TEMP/ttgt-guard-pdfs.json" "$RUNNER_TEMP/ttgt-layout-corpus" "$RUNNER_TEMP/ttgt-layout-pdfs.json" "$RUNNER_TEMP/ttgt-keyword-corpus" "$RUNNER_TEMP/ttgt-keyword-pdfs.json"
