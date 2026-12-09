@@ -91,10 +91,18 @@ def variants(title):
             yield emit('foreign_word',a)
         # Delete an actual informative word, not a grammatical particle
         # or a known optional trailing parenthetical qualifier.
-        if len(meaningful)>=3 and i!=meaningful[-1]:
+        if len(meaningful)>=3:
             a=words.copy();del a[i]
-            if tuple(words[-3:]) in OPTIONAL_SUFFIXES and i>=len(words)-3:continue
-            yield emit('missing_content_word',a)
+            if not (tuple(words[-3:]) in OPTIONAL_SUFFIXES and i>=len(words)-3):
+                yield emit('missing_content_word',a)
+            # Omissions may also remove two distinct substantive words.
+            # Require at least two surviving substantive words and do not
+            # remove the recognized optional parenthetical qualifiers.
+            if len(meaningful)>=4:
+                for j in meaningful:
+                    if j<=i:continue
+                    if tuple(words[-3:]) in OPTIONAL_SUFFIXES and j>=len(words)-3:continue
+                    yield emit('missing_content_word',[v for k,v in enumerate(words) if k not in (i,j)])
     for i,j in enumerate(meaningful):
         for k in meaningful[i+1:]:
             a=words.copy()
