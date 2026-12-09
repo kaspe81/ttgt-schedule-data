@@ -50,8 +50,10 @@ jobs:
       - name: Check official source and validate replacements
         if: github.event_name == 'schedule' || inputs.mode == 'live'
         env:
-          TTGT_SUBJECT_MODE: ${{ vars.TTGT_SUBJECT_MODE || 'guarded' }}
-          TTGT_LAYOUT_MODE: ${{ vars.TTGT_LAYOUT_MODE || 'adaptive' }}
+          # Release 3.2.0: tested keyword + adaptive combination.
+          # Roll back by reverting this release commit (no manual approvals).
+          TTGT_SUBJECT_MODE: keyword
+          TTGT_LAYOUT_MODE: adaptive
           TTGT_REFERENCE_1: ${{ secrets.TTGT_REFERENCE_1 }}
           TTGT_REFERENCE_2: ${{ secrets.TTGT_REFERENCE_2 }}
           TTGT_REFERENCE_3: ${{ secrets.TTGT_REFERENCE_3 }}
