@@ -47,6 +47,7 @@ def parser_key(reference_payload, merges, approvals=None, *, subject_mode='legac
         hasher.extend(Path(__file__).with_name(name).read_bytes())
     if subject_mode == 'keyword':
         hasher.extend(Path(__file__).with_name('subject_keywords.py').read_bytes())
+        hasher.extend(Path(__file__).with_name('cancellation_context.py').read_bytes())
     hasher.extend(Path(__file__).parent.parent.joinpath('requirements.txt').read_bytes())
     hasher.extend(data_bytes({'subjectMode': subject_mode, 'layoutMode': layout_mode}))
     return f'{parser_version}:{digest(hasher)}'
