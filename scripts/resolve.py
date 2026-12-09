@@ -1,5 +1,5 @@
 """Resolve a replacement against the same entity IDs as the Android seed."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date
 import hashlib
 import json
@@ -82,7 +82,12 @@ def parts(text, reference):
 
 
 class Reference:
-    def __init__(self, value):
+    def __init__(self, value, *, subject_mode='legacy'):
+        if subject_mode not in ('legacy', 'guarded'):
+            raise ValueError('invalid_subject_mode')
+        self.subject_mode = subject_mode
+        self.subject_decisions = Counter()
+        self._subject_guard = None
         self.version = value['baseVersion']
         if self.version != base_version(value):
             raise ValueError('Reference checksum mismatch')
@@ -145,6 +150,26 @@ class Reference:
                 for name in self.matchers['subject'].contextual_candidates(text)}
 
     def replacement_subject(self, text, semester, group, teachers, *, printed_teachers=False):
+        if self.subject_mode == 'legacy':
+            return self.legacy_replacement_subject(text, semester, group, teachers,
+                                                   printed_teachers=printed_teachers)
+        # Import lazily to avoid a resolve -> similarity -> resolve cycle.
+        # Errors are not silently downgraded to the legacy matcher.
+        from scripts.subject_similarity import assess
+        from scripts.subject_similarity_v3 import GuardedMatcher
+        if self._subject_guard is None:
+            self._subject_guard = GuardedMatcher(self)
+        old = assess(self, text, semester, group, teachers, printed_teachers=printed_teachers)
+        result = self._subject_guard.choose(text, semester, group, teachers,
+                                           printed_teachers=printed_teachers, previous=old)
+        self.subject_decisions[result['method']] += 1
+        if result['subjectId'] is not None:
+            return result['subjectId']
+        if result['method'] == 'complete_catalog_word_conflict':
+            raise Review('subject_content_conflict')
+        raise Review(old['error'] or 'unknown_subject')
+
+    def legacy_replacement_subject(self, text, semester, group, teachers, *, printed_teachers=False):
         candidates = self.ids('subject', text)
         if not candidates and printed_teachers and teachers:
             # A shortened title without a long exact word is only eligible
@@ -341,7 +366,7 @@ def review_details(reference, rows, issues):
                 item['candidatePairs'] = issue['candidatePairs']
                 item['rowSha256'] = digest(data_bytes(row))
             if issue['code'] in ('unknown_subject', 'ambiguous_subject',
-                                 'unconfirmed_subject', 'original_not_uniquely_identified', 'original_pair_mismatch'):
+                                 'unconfirmed_subject', 'subject_content_conflict', 'original_not_uniquely_identified', 'original_pair_mismatch'):
                 for field in ('original', 'change'):
                     if CANCEL.fullmatch(row[field]):
                         continue

@@ -26,10 +26,14 @@ def pdf(day):
 def reference():
     return Path(os.environ['TTGT_TEST_REFERENCE']).read_bytes()
 
+def subject_mode():
+    return os.environ.get('TTGT_TEST_SUBJECT_MODE', 'legacy')
+
 def publish(work, ref, day, *, approvals=None):
     data = pdf(day)
     return run(Publication(work), ref, datetime.fromisoformat('2026-12-'+day+'T10:00:00+03:00'),
-               fetcher=lambda **_: Response(data, None, None), approvals=approvals)
+               fetcher=lambda **_: Response(data, None, None), approvals=approvals,
+               subject_mode=subject_mode())
 
 def normalized(value):
     # Compare visible letters and digits independently of PDF line breaks,
@@ -78,7 +82,7 @@ class OfficialTests(unittest.TestCase):
                     if field in ('original','change'):
                         a,b=normalized(a),normalized(b)
                     self.assertEqual(a,b)
-        ref=Reference(json.loads(reference()))
+        ref=Reference(json.loads(reference()), subject_mode=subject_mode())
         updates,issues,warnings=resolve(ref,doc)
         self.assertEqual(issues,[])
         self.assertEqual(len(updates),52)
@@ -132,7 +136,7 @@ class OfficialTests(unittest.TestCase):
 
     def test_dec7_clipped_cells_and_contextual_replacements(self):
         doc=parse_pdf(pdf('07'))
-        ref=Reference(json.loads(reference()))
+        ref=Reference(json.loads(reference()), subject_mode=subject_mode())
         self.assertEqual((str(doc.date),doc.week,len(doc.rows)),('2026-12-07',1,49))
         self.assertEqual(sum(not row['continuation'] for row in doc.rows),48)
         updates,issues,warnings=resolve(ref,doc)
@@ -176,7 +180,7 @@ class OfficialTests(unittest.TestCase):
 
     def test_dec8_split_pair_and_abbreviations(self):
         doc=parse_pdf(pdf('08'))
-        ref=Reference(json.loads(reference()))
+        ref=Reference(json.loads(reference()), subject_mode=subject_mode())
         self.assertEqual((str(doc.date),doc.week,len(doc.rows)),('2026-12-08',1,39))
         self.assertEqual(sum(not row['continuation'] for row in doc.rows),38)
         updates,issues,_=resolve(ref,doc)
@@ -203,7 +207,7 @@ class OfficialTests(unittest.TestCase):
 
     def test_dec9_approval_and_four_document_publication_history(self):
         ref_data=reference()
-        ref=Reference(json.loads(ref_data))
+        ref=Reference(json.loads(ref_data), subject_mode=subject_mode())
         doc=parse_pdf(pdf('09'))
         self.assertEqual((str(doc.date),doc.week,len(doc.rows)),('2026-12-09',1,43))
         self.assertTrue(all(r['page']==1 for r in doc.rows))

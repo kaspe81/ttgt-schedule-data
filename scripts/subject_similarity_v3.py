@@ -3,7 +3,7 @@
 An existing complete catalog word must not be silently corrected into another
 word or treated as an abbreviation merely because the same teacher teaches
 a similar title. Explicit verified mappings keep their authority.
-Never imported by the production parser.
+Used only through the explicit guarded replacement-subject mode.
 """
 from collections import Counter
 

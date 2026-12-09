@@ -19,21 +19,26 @@ from scripts.subject_shadow import observe as observe_subjects, remember as reme
 
 FORMAT = 1
 PARSER = '2.1.3'
+PARSER_VERSIONS = {'legacy': PARSER, 'guarded': '3.0.3'}
 TEACHER_FILE = 'additional-teachers.json'
 MOSCOW = timezone(timedelta(hours=3))
 EMPTY_COUNTS = dict(recognizedRows=0, recognizedCells=0, resolvedCells=0,
                     reviewRows=0, reviewCount=0, warningCount=0)
 
 
-def parser_key(reference_payload, merges, approvals=None):
+def parser_key(reference_payload, merges, approvals=None, *, subject_mode='legacy'):
+    if subject_mode not in PARSER_VERSIONS:
+        raise ValueError('invalid_subject_mode')
     hasher = bytearray(reference_payload)
     hasher.extend(data_bytes(merges))
     hasher.extend(data_bytes(approvals if approvals is not None else load_approvals()))
     for name in ('download.py', 'pdf_table.py', 'pdf_visibility.py', 'matching.py', 'additional_teachers.py',
-                 'resolve.py', 'update.py', 'replacement_approvals.py', 'subject_shadow.py', 'subject_similarity.py'):
+                 'resolve.py', 'update.py', 'replacement_approvals.py', 'subject_shadow.py', 'subject_similarity.py',
+                 'subject_similarity_v2.py', 'subject_similarity_v3.py'):
         hasher.extend(Path(__file__).with_name(name).read_bytes())
     hasher.extend(Path(__file__).parent.parent.joinpath('requirements.txt').read_bytes())
-    return f'{PARSER}:{digest(hasher)}'
+    hasher.extend(data_bytes({'subjectMode': subject_mode}))
+    return f'{PARSER_VERSIONS[subject_mode]}:{digest(hasher)}'
 
 
 def iso(now):
@@ -208,20 +213,22 @@ def on_source_error(publication, error, now):
     status.update(processingStatus=str(error), nextRequestAt=iso(retry), **EMPTY_COUNTS)
 
 
-def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf, *, approvals=None):
+def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf, *, approvals=None,
+        subject_mode='legacy'):
     approvals = load_approvals() if approvals is None else approvals
     state, status = publication.state, publication.status
-    reference = Reference(json.loads(reference_payload))
+    reference = Reference(json.loads(reference_payload), subject_mode=subject_mode)
+    parser_version = PARSER_VERSIONS[subject_mode]
     teacher_directory = TeacherDirectory(publication.teacher_directory.as_state())
     teacher_directory.validate_targets(reference)
     merges = {record['id']: record['mergedInto'] for record in teacher_directory.public_records()
               if 'mergedInto' in record}
-    version = parser_key(reference_payload, merges, approvals)
+    version = parser_key(reference_payload, merges, approvals, subject_mode=subject_mode)
     if state.get('nextRequestAt') and now < datetime.fromisoformat(state['nextRequestAt']):
         publication.save()
         return {'processingStatus': 'backoff', 'nextRequestAt': state['nextRequestAt']}
 
-    status.update(lastCheckAt=iso(now), parserVersion=PARSER, nextRequestAt=None)
+    status.update(lastCheckAt=iso(now), parserVersion=parser_version, nextRequestAt=None)
     previous = state.get('lastDocument', {})
     compatible = (previous.get('parserKey') == version
                   and previous.get('outcome') in ('verified', 'verified_stale'))
@@ -241,13 +248,15 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf, *,
     current = {'sha256': sha, 'receivedAt': iso(now) if response.content is not None else previous.get('receivedAt'),
                'etag': response.etag or (previous.get('etag') if response.content is None else None),
                'lastModified': response.last_modified or (previous.get('lastModified') if response.content is None else None),
-               'parserKey': version, 'parserVersion': PARSER, 'date': None, 'outcome': 'invalid'}
+               'parserKey': version, 'parserVersion': parser_version, 'subjectMode': subject_mode,
+               'date': None, 'outcome': 'invalid'}
     state['lastDocument'] = current
     status.update(lastDocumentDate=None, documentSha256=sha, **EMPTY_COUNTS)
     if compatible and sha == previous.get('sha256'):
         current.update({k: previous[k] for k in ('outcome', 'date', 'counts')})
-        if 'appliedApprovals' in previous:
-            current['appliedApprovals'] = previous['appliedApprovals']
+        for field in ('appliedApprovals', 'subjectDecisions'):
+            if field in previous:
+                current[field] = previous[field]
         previous_date = date.fromisoformat(current['date'])
         outcome = 'stale_document' if previous_date < now.astimezone(MOSCOW).date() else 'unchanged'
         status.update(lastDocumentDate=current['date'], processingStatus=outcome, **current['counts'])
@@ -294,7 +303,10 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf, *,
     day = current['date']
     if issues and day in publication.entries:
         old = read_json(publication.public / publication.entries[day]['path'])
-        if sha != old['sourceSha256']:
+        # A newly detected unsafe match also invalidates the confidence in
+        # an already published identical PDF. Retain the last payload, flag it
+        # pending, and never silently mark the old payload as newly verified.
+        if sha != old['sourceSha256'] or subject_mode == 'guarded':
             state['pending'][day] = sha
     stale = day and date.fromisoformat(day) < now.astimezone(MOSCOW).date()
     if current['outcome'] == 'verified' and (not stale or day in publication.entries):
@@ -317,6 +329,8 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf, *,
                   resolvedCells=len(overrides), reviewRows=len(review_rows),
                   reviewCount=len(issues), warningCount=len(warnings))
     current.update(counts=counts, review=issues)
+    if subject_mode == 'guarded':
+        current['subjectDecisions'] = dict(reference.subject_decisions)
     if applied_approvals:
         current['appliedApprovals'] = applied_approvals
     status.update(processingStatus='stale_document' if stale else current['outcome'], **counts)
@@ -324,7 +338,8 @@ def run(publication, reference_payload, now, fetcher=fetch, parser=parse_pdf, *,
     return dict(status, issues=issues, warnings=warnings, rows=rows,
                 reviewDetails=review_details(reference, rows, issues),
                 appliedApprovals=applied_approvals, approvalBaseVersion=reference.version,
-                subjectShadow=shadow,
+                subjectShadow=shadow, subjectMode=subject_mode,
+                subjectDecisions=dict(reference.subject_decisions),
                 additionalTeachers=teacher_directory.public_records(additional_ids(overrides)))
 
 
@@ -335,6 +350,7 @@ def main():
     parser.add_argument('--pdf', type=Path)
     parser.add_argument('--report', type=Path)
     parser.add_argument('--at', type=datetime.fromisoformat)
+    parser.add_argument('--subject-mode', choices=tuple(PARSER_VERSIONS), default='legacy')
     commands = parser.add_mutually_exclusive_group(required=True)
     commands.add_argument('--bootstrap', action='store_true')
     commands.add_argument('--live', action='store_true')
@@ -352,7 +368,8 @@ def main():
         Publication(args.state).save()
         report = {'processingStatus': 'bootstrap'}
     elif args.live:
-        report = run(Publication(args.state), args.reference.read_bytes(), now)
+        report = run(Publication(args.state), args.reference.read_bytes(), now,
+                     subject_mode=args.subject_mode)
     elif args.merge_teacher:
         publication = Publication(args.state)
         reference = Reference(read_json(args.reference))
@@ -370,12 +387,15 @@ def main():
             return Response(content, None, None)
 
         with tempfile.TemporaryDirectory() as isolated:
-            report = run(Publication(Path(isolated)), args.reference.read_bytes(), now, fetcher=local_fetch)
+            report = run(Publication(Path(isolated)), args.reference.read_bytes(), now, fetcher=local_fetch,
+                         subject_mode=args.subject_mode)
     if args.report:
         write_json(args.report, report)
     if shadow := report.get('subjectShadow'):
         print(json.dumps({'subjectShadow': shadow['status'], **shadow['counts']}, ensure_ascii=False))
-    print(json.dumps({key: report[key] for key in ('processingStatus', 'lastDocumentDate',
+    if report.get('subjectMode') == 'guarded':
+        print(json.dumps({'subjectMode': 'guarded', 'subjectDecisions': report['subjectDecisions']}, sort_keys=True))
+    print(json.dumps({key: report[key] for key in ('processingStatus', 'lastDocumentDate', 'parserVersion',
                                                   *EMPTY_COUNTS, 'nextRequestAt')
                       if key in report}, ensure_ascii=False))
 
