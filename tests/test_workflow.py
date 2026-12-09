@@ -37,13 +37,11 @@ class WorkflowTests(unittest.TestCase):
 
     def test_released_subject_mode(self):
         yaml = CONFIG.read_text()
-        self.assertEqual(re.findall(r'^\s+TTGT_SUBJECT_MODE:\s*(.+)
-, yaml, re.M), ['keyword'])
+        self.assertEqual(re.findall(r'^[ \t]+TTGT_SUBJECT_MODE:[ \t]*(.+)$', yaml, re.M), ['keyword'])
         self.assertIn('--subject-mode "$TTGT_SUBJECT_MODE"', yaml)
 
     def test_released_layout_mode_and_version(self):
         yaml = CONFIG.read_text()
-        self.assertEqual(re.findall(r'^\s+TTGT_LAYOUT_MODE:\s*(.+)
-, yaml, re.M), ['adaptive'])
+        self.assertEqual(re.findall(r'^[ \t]+TTGT_LAYOUT_MODE:[ \t]*(.+)$', yaml, re.M), ['adaptive'])
         self.assertIn('--layout-mode "$TTGT_LAYOUT_MODE"', yaml)
         self.assertEqual(selected_parser_version('keyword', 'adaptive'), '3.2.0')
