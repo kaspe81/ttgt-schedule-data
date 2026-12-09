@@ -7,7 +7,7 @@ import unittest
 from helpers import example_reference, lesson, row, document
 from scripts.resolve import Reference, base_version, resolve
 from scripts.subject_keywords import KeywordMatcher
-from scripts.cancellation_context import evidence, retry_cancellations
+from scripts.cancellation_context import evidence, relaxed_evidence, retry_cancellations
 
 G='Обеспечение грузовых перевозок (по видам транспорта)'
 B='Разработка объёмно-планировочных и конструктивных решений различных объектов капитального строительства'
@@ -29,13 +29,15 @@ ROWS=(
 )
 
 
-def reference(mode='keyword', abbreviated_catalog=False):
+def reference(mode='keyword', abbreviated_catalog=False, prefix_collision=False, rival_assignment=False):
     value=example_reference()
     value['groups']=[dict(id=g,name=g,course=4) for g in ('Д-3-2','С-3-1','ПМ-4-2','С-4-1','А-4-1')]
     value['subjects']=[dict(id=i,name=n) for i,n in zip('gbpuods',(G,B,P,U,O,D,S))]
     if abbreviated_catalog:
         next(s for s in value['subjects'] if s['id']=='b')['name']=B_WITNESS
         next(s for s in value['subjects'] if s['id']=='p')['name']=P_WITNESS
+    if prefix_collision or rival_assignment:
+        value['subjects'].append(dict(id='rival',name='Основы планиров'))
     value['teachers']=[dict(id=i,name=n) for i,n in (
         ('ty','Тюльпинова Ю.С.'),('be','Березкина Т.А.'),('sa','Сафронова О.В.'),
         ('ko','Кочеткова Т.Г.'),('sy','Сырый А.А.'))]
@@ -57,6 +59,7 @@ def reference(mode='keyword', abbreviated_catalog=False):
     add('С-4-1',4,3,'u','be')
     add('А-4-1',3,1,'d','sy')
     add('А-4-1',3,2,'s','sy')
+    if rival_assignment:add('С-3-1',3,2,'rival','be')
     value['baseSlots']=slots
     value['baseVersion']=base_version(value)
     return Reference(value,subject_mode=mode)
@@ -128,6 +131,32 @@ class KeywordTests(unittest.TestCase):
         self.assertFalse(evidence('Теоретические основы построения и эксплуатации перегонных систем СЦБ и ЖАТ',
                                   'Теоретические основы построения и эксплуатации станционных систем СЦБ и ЖАТ',vocab))
         self.assertFalse(evidence('Системы СЦБ и ЖАТ','Системы СЦБ и ЖАТ',vocab))
+
+    def test_relaxed_prefix_collision_only_with_independent_witness(self):
+        witness=row(group='С-3-1',pair='4',original='',change=B_WITNESS+' Березкина Т.А.',room='102',row=42)
+        ref=reference(abbreviated_catalog=True,prefix_collision=True)
+        text=ROWS[1]['original'].rsplit(' ',2)[0]
+        self.assertFalse(evidence(text,B_WITNESS,KeywordMatcher(ref).vocabulary))
+        self.assertTrue(relaxed_evidence(text,B_WITNESS,frozenset()))
+        overrides,issues,_=resolve(ref,document(ROWS[1],witness,day='2026-12-10',week=1))
+        self.assertEqual(issues,[])
+        self.assertEqual(ref.subject_decisions['cancellation_relaxed_prefix'],1)
+        self.assertEqual(next(o for o in overrides if o['slot']=='pair:1')['lessons'],[])
+
+    def test_relaxed_prefix_conflict_remains_blocked(self):
+        witness=row(group='С-3-1',pair='4',original='',change=B_WITNESS+' Березкина Т.А.',room='102',row=42)
+        for label,original,addition,rival in (
+            ('rival keyword',ROWS[1],[witness],True),
+            ('no witness',ROWS[1],[],False),
+            ('different discipline',dict(ROWS[1],original=ROWS[1]['original'].replace('строительства','ремонта')),[witness],False),
+            ('wrong slot',dict(ROWS[1],pair='2'),[witness],False),
+        ):
+            with self.subTest(label=label):
+                ref=reference(abbreviated_catalog=True,prefix_collision=True,rival_assignment=rival)
+                _,issues,_=resolve(ref,document(original,*addition,day='2026-12-10',week=1))
+                self.assertTrue(any(i.get('row')==41 for i in issues))
+                self.assertEqual(ref.subject_decisions['cancellation_relaxed_prefix'],0)
+        self.assertFalse(relaxed_evidence('Системы СЦБ и ЖАТ','Системы СЦБ и ЖАТ',frozenset()))
 
     def test_guarded_default_unchanged(self):
         ref=reference('guarded')

@@ -23,7 +23,7 @@ def word_match(a,b,vocabulary):
     return None
 
 
-def evidence(left,right,vocabulary):
+def evidence(left,right,vocabulary,*,minimum_strong=3):
     """Match two printed titles, not a percent similarity.
 
     Preserve ordered content; allow a single weak contraction-to-prefix
@@ -72,7 +72,20 @@ def evidence(left,right,vocabulary):
             if reverse:add(m,i+1,j+2)
             else:add(m,i+2,j+1)
         return tuple(set(out))
-    return any(strong>=3 for strong,weak in walk(0,0))
+    return any(strong>=minimum_strong for strong,weak in walk(0,0))
+
+
+def relaxed_evidence(left,right,protected_words):
+    """Allow a catalog-wide prefix collision only in corroborated cancellations.
+
+    The exact slot and the independently resolved witness must agree on ID
+    before this fallback is called. Retain the ordered complete alignment,
+    at most one weak contraction, and stronger lexical anchors. Do not waive
+    words that distinguish other subjects in the group's teacher context.
+    """
+    exact={w for w in set(words(left)) & set(words(right))
+           if len(w)>=5 and w not in FUNCTION_WORDS}
+    return len(exact)>=2 and evidence(left,right,protected_words,minimum_strong=4)
 
 
 def retry_cancellations(reference,document,changes,base,overrides,issues,semester):
@@ -141,6 +154,27 @@ def retry_cancellations(reference,document,changes,base,overrides,issues,semeste
             competitors={s for s in allowed if s!=identity
                          and evidence(printed,matcher.names[s],matcher.vocabulary)}
             if not variants:raise Review('no_independent_witness')
+            relaxed=False
+            if not matched:
+                # A word that appears complete in an unrelated catalog title
+                # is not necessarily complete in this printed abbreviation.
+                # Narrow that veto only after independent slot/witness proof.
+                # Preserve all distinct competing words in this teacher's
+                # assignments, and compare competing titles in the whole group.
+                rivals=reference.group_subjects[semester,key[0]]-{identity}
+                own=set(matcher.tokens[identity])
+                for s,t in variants:
+                    if s==identity:own.update(words(t))
+                protected=frozenset(w for s in allowed-{identity}
+                    for w in matcher.tokens[s] if len(w)>=5 and w not in own
+                    and w not in FUNCTION_WORDS)
+                relaxed_matches={s for s,t in variants
+                    if relaxed_evidence(printed,t,protected)}
+                relaxed_competitors={s for s in rivals if evidence(
+                    printed,matcher.names[s],frozenset())}
+                if relaxed_matches=={identity} and not relaxed_competitors:
+                    matched=relaxed_matches
+                    relaxed=True
             if matched!={identity}:raise Review('witness_title_mismatch')
             if competitors:raise Review('competing_subject')
             # Reject if a complete catalog word points outside the witness
@@ -153,4 +187,5 @@ def retry_cancellations(reference,document,changes,base,overrides,issues,semeste
         overrides.append(dict(id=parent,date=str(document.date),groupId=key[0],slot=key[1],lessons=[]))
         resolved[key]=overrides[-1]
         reference.subject_decisions['corroborated_cancellation']+=1
+        if relaxed:reference.subject_decisions['cancellation_relaxed_prefix']+=1
     return overrides,remaining
