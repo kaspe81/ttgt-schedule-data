@@ -114,7 +114,8 @@ class OfficialTests(unittest.TestCase):
                     continue
                 title,surname,initials=row['change'].rsplit(' ',2)
                 title=expansions.get(n,title)
-                teacher='Дребезов Н.В.' if n==29 else surname+' '+initials
+                # Exact historical APK spelling, including the missing final dot.
+                teacher={29:'Дребезов Н.В.',41:'Неминущий М.И '}.get(n,surname+' '+initials)
                 self.assertEqual(len(lessons),1)
                 item=lessons[0]
                 self.assertEqual(item['subjectId'],ref.catalog['subject'][title])
