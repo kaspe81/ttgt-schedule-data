@@ -36,8 +36,13 @@ jobs:
           import json,sys
           from datetime import date
           from scripts.pdf_table import Document
-          from scripts.resolve import Reference,parts,original_ids,Review
-          ref=Reference(json.load(open(sys.argv[1])),subject_mode='keyword')
+          from scripts.resolve import Reference,parts,original_ids,Review,resolve,match_key
+          from scripts.subject_keywords import CATALOG_VARIANTS
+          from scripts.download import fetch
+          from scripts.pdf_table import parse_pdf
+          from hashlib import sha256
+          value=json.load(open(sys.argv[1]))
+          ref=Reference(value,subject_mode='keyword')
           doc=Document(date(2026,12,11),1,[])
           base,_=ref.base_on(doc)
           names={v:k for k,v in ref.catalog['subject'].items()}
@@ -48,4 +53,25 @@ jobs:
               tids=ref.ids('teacher',teacher)
               lessons=base[gid,'pair:'+str(pair)]
               print('DEC11_REFERENCE',json.dumps(dict(group=group,pair=pair,baseCount=len(lessons),teacherCandidates=len(tids),slotTitles=[dict(title=names[l['subjectId']],wholeGroup=not l['subgroup']) for l in lessons],matching=[dict(title=names[l['subjectId']],wholeGroup=not l['subgroup'],teacherExact=len(tids)==1 and set(l['teacherIds'])==tids) for l in lessons if tids.intersection(l['teacherIds'])]),ensure_ascii=False))
+          pdf=fetch().content
+          if sha256(pdf).hexdigest()!='23b815ebc775018babfeef8d50b05b67f156cd09e2459660797008e097eb5ec1':
+              raise RuntimeError('DEC11_SOURCE_CHANGED')
+          doc=parse_pdf(pdf,adaptive_layout=True)
+          before,issues,_=resolve(ref,doc)
+          print('DEC11_BEFORE',len(before),[(x.get('row'),x['code']) for x in issues],flush=True)
+          assert len(before)==43 and {(i['row'],i['code']) for i in issues}=={(40,'original_not_uniquely_identified'),(44,'original_not_uniquely_identified')}
+          CATALOG_VARIANTS[match_key('Диагностика технического состояния машин')]=('Диагностика ТС машин',)
+          CATALOG_VARIANTS[match_key('Основы технического обслуживания и ремонта оборудования оперативно- технологической связи на транспор')]=('Основы технического обслуживания и ремонта оборудования оперативно-технологической связи на транспорте',)
+          candidate=Reference(value,subject_mode='keyword')
+          after,issues,_=resolve(candidate,doc)
+          print('DEC11_AFTER',len(after),[(x.get('row'),x['code']) for x in issues],dict(candidate.subject_decisions),flush=True)
+          a={(x['groupId'],x['slot']):x['lessons'] for x in before}
+          b={(x['groupId'],x['slot']):x['lessons'] for x in after}
+          assert len(after)==45 and not issues
+          assert all(b[k]==v for k,v in a.items())
+          for n in (40,44):
+              row=doc.rows[n-1]
+              k=(candidate.catalog['group'][row['group']],'pair:'+row['pair'])
+              assert k not in a and b[k]==[]
+          print('DEC11_CANDIDATE_VERIFIED unchanged=43 cancellations=2 rows=45 publication=false',flush=True)
           PY
