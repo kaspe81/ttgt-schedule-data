@@ -28,3 +28,6 @@ jobs:
         env:
           TTGT_TEST_SUBJECT_MODE: keyword
         run: python -m unittest discover -s tests -p historical_failure_integration.py -v
+
+      - name: Test independent watchdog logic
+        run: node --test watchdog/test_watchdog.cjs

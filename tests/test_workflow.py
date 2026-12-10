@@ -45,3 +45,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(re.findall(r'^[ \t]+TTGT_LAYOUT_MODE:[ \t]*(.+)$', yaml, re.M), ['adaptive'])
         self.assertIn('--layout-mode "$TTGT_LAYOUT_MODE"', yaml)
         self.assertEqual(selected_parser_version('keyword', 'adaptive'), '3.2.0')
+
+    def test_watchdog_shares_automatic_gate_and_serial_source_check(self):
+        yaml = CONFIG.read_text()
+        self.assertIn("options: [bootstrap, live, watchdog, semester-publish, semester-rollback]", yaml)
+        self.assertIn("inputs.mode == 'watchdog')) && vars.TTGT_ENABLE_SCHEDULE == 'true'", yaml)
+        self.assertIn("id: auto_slot", yaml)
+        self.assertLess(yaml.index("name: Restore persisted history"), yaml.index("id: auto_slot"))
+        self.assertLess(yaml.index("id: auto_slot"), yaml.index("name: Check official source"))
+        self.assertEqual(yaml.count("steps.auto_slot.outputs.check == 'true'"), 2)
+        self.assertIn("name: Preserve verified history", yaml)
+        self.assertIn("name: TTGT", yaml.splitlines()[1])
