@@ -164,4 +164,55 @@ class KeywordTests(unittest.TestCase):
         self.assertTrue(issues)
         self.assertNotIn('keyword_original',ref.subject_decisions)
 
+class Dec11CancellationTests(unittest.TestCase):
+    def make_ref(self, rival=False):
+        value=example_reference()
+        value['groups']=[dict(id='pm',name='ПМ-4-2',course=4),dict(id='r',name='Р-4-1',course=4)]
+        value['subjects']=[
+            dict(id='diag',name='Диагностика технического состояния машин'),
+            dict(id='repair',name='Основы технического обслуживания и ремонта оборудования оперативно- технологической связи на транспор'),
+        ]
+        if rival:
+            value['subjects'].append(dict(id='rival',name='Диагностика ТС машин'))
+        value['teachers']=[dict(id='ku',name='Кулешин С.С.'),dict(id='dr',name='Дребизов Н.В.')]
+        value['rooms']=[dict(id='102',name='102')]
+        value['aliases']={}
+        value['bellProfiles'][0]['usual']['pair:3']=[710,800]
+        value['baseSlots']=[
+            dict(groupId='pm',slot='pair:1',weekday=5,week=1,semesterId='2026',
+                 lessons=[lesson('l1','diag','ku','102')]),
+            dict(groupId='pm',slot='pair:2',weekday=5,week=1,semesterId='2026',lessons=[]),
+            dict(groupId='r',slot='pair:3',weekday=5,week=1,semesterId='2026',
+                 lessons=[lesson('l3','repair','dr','102')]),
+        ]
+        value['baseVersion']=base_version(value)
+        return Reference(value,subject_mode='keyword')
+
+    def test_dec11_exact_cancellations(self):
+        ref=self.make_ref()
+        rows=[
+            row(group='ПМ-4-2',pair='1',original='Диагностика ТС машин Кулешин С.С.',change='снят',row=40),
+            row(group='Р-4-1',pair='3',original='Основы ТО и ремонта оборудования оперативно-технологической связи на транспорте Дребизов Н.В.',change='снят',row=44),
+        ]
+        overrides,issues,_=resolve(ref,document(*rows,day='2026-12-11',week=1))
+        self.assertEqual(issues,[])
+        self.assertEqual({(o['groupId'],o['slot']):o['lessons'] for o in overrides},
+                         {('pm','pair:1'):[],('r','pair:3'):[]})
+        self.assertEqual(ref.subject_decisions['keyword_original'],2)
+
+    def test_wrong_teacher_pair_title_or_competing_catalog_still_blocks(self):
+        printed='Диагностика ТС машин Кулешин С.С.'
+        base=row(group='ПМ-4-2',pair='1',original=printed,change='снят',row=40)
+        for label,record,rival in (
+            ('wrong teacher',dict(base,original=printed.replace('Кулешин С.С.','Дребизов Н.В.')),False),
+            ('wrong pair',dict(base,pair='2'),False),
+            ('wrong title',dict(base,original=printed.replace('Диагностика','Ремонт')),False),
+            ('competing catalog',base,True),
+        ):
+            with self.subTest(label=label):
+                overrides,issues,_=resolve(self.make_ref(rival),document(record,day='2026-12-11',week=1))
+                self.assertEqual(overrides,[])
+                self.assertTrue(issues)
+
+
 if __name__=='__main__':unittest.main()
