@@ -1,11 +1,12 @@
 name: Update TTGT replacement data
+run-name: TTGT ${{ github.event_name == 'schedule' && 'schedule' || inputs.mode }}
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: bootstrap republishes, live checks replacements, semester-publish activates the approved baseline, semester-rollback withdraws it
+        description: bootstrap republishes, live checks replacements, watchdog is automatic recovery, semester-publish activates the approved baseline, semester-rollback withdraws it
         type: choice
-        options: [bootstrap, live, semester-publish, semester-rollback]
+        options: [bootstrap, live, watchdog, semester-publish, semester-rollback]
         default: bootstrap
   schedule:
     # UTC, corresponding to 08:07, 10:07, 12:07, 14:07,
@@ -28,7 +29,7 @@ jobs:
       ((github.event_name == 'workflow_dispatch' && (inputs.mode == 'bootstrap' || inputs.mode == 'semester-publish' || inputs.mode == 'semester-rollback')) ||
        (vars.TTGT_ALLOW_SOURCE == 'true' &&
         ((github.event_name == 'workflow_dispatch' && inputs.mode == 'live') ||
-         (github.event_name == 'schedule' && vars.TTGT_ENABLE_SCHEDULE == 'true'))))
+         ((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'watchdog')) && vars.TTGT_ENABLE_SCHEDULE == 'true'))))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -44,11 +45,15 @@ jobs:
       - name: Restore persisted history
         shell: bash
         run: bash scripts/history.sh restore "$RUNNER_TEMP/ttgt-state"
+      - name: Deduplicate automatic source checks
+        id: auto_slot
+        if: github.event_name == 'schedule' || inputs.mode == 'watchdog'
+        run: python -m scripts.watchdog_slot "$RUNNER_TEMP/ttgt-state/public/status.json" >> "$GITHUB_OUTPUT"
       - name: Render initial or existing data
         if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'bootstrap' || inputs.mode == 'semester-publish' || inputs.mode == 'semester-rollback')
         run: python -m scripts.update --bootstrap --state "$RUNNER_TEMP/ttgt-state" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check official source and validate replacements
-        if: github.event_name == 'schedule' || inputs.mode == 'live'
+        if: inputs.mode == 'live' || ((github.event_name == 'schedule' || inputs.mode == 'watchdog') && steps.auto_slot.outputs.check == 'true')
         env:
           # Release 3.2.0: tested keyword + adaptive combination.
           # Roll back by reverting this release commit (no manual approvals).
@@ -87,7 +92,7 @@ jobs:
         shell: bash
         run: bash scripts/history.sh save "$RUNNER_TEMP/ttgt-state"
       - name: Report unresolved replacements
-        if: github.event_name == 'schedule' || inputs.mode == 'live'
+        if: inputs.mode == 'live' || ((github.event_name == 'schedule' || inputs.mode == 'watchdog') && steps.auto_slot.outputs.check == 'true')
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
