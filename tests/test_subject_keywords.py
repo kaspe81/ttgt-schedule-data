@@ -177,6 +177,7 @@ class Dec11CancellationTests(unittest.TestCase):
         value['teachers']=[dict(id='ku',name='Кулешин С.С.'),dict(id='dr',name='Дребизов Н.В.')]
         value['rooms']=[dict(id='102',name='102')]
         value['aliases']={}
+        value['bellProfiles'][0]['usual']['pair:3']=[710,800]
         value['baseSlots']=[
             dict(groupId='pm',slot='pair:1',weekday=5,week=1,semesterId='2026',
                  lessons=[lesson('l1','diag','ku','102')]),
