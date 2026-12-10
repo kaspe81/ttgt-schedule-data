@@ -66,19 +66,29 @@ def is_header(values):
     return tuple(map(key, values[:4])) == COLUMN_NAMES
 
 
-def extract_rows(table, columns):
+def extract_rows(table, columns, *, signature_column=False):
     """Reuse a vertically merged cell only when it geometrically covers the row."""
     matrix = table.extract()
     spans = list(zip(table.rows, matrix))
     for row, values in spans:
-        if len(values) != 5:
+        if len(values) != (6 if signature_column else 5):
             raise InvalidDocument('wrong_number_of_columns')
+        if signature_column:
+            if is_header([v or '' for v in values]):
+                if header_signature(values) != (*COLUMN_NAMES, 'ауд', 'подпись'):
+                    raise InvalidDocument('unrecognized_signature_header')
+            elif not (key(values[0] or '').startswith('диспетчер') and all(v is None for v in values[1:])):
+                if tidy(values[5]) or row.cells[5] is None:
+                    raise InvalidDocument('nonempty_or_merged_signature_cell')
+                box = row.cells[5]
+                if not (box[0] < columns[5] < box[2]) or abs(box[0] - table.columns[5].bbox[0]) > 4:
+                    raise InvalidDocument('inconsistent_signature_geometry')
         if is_header([v or '' for v in values]):
-            yield row, [tidy(v) for v in values], True, False
+            yield row, [tidy(v) for v in values[:5]], True, False
             continue
         if key(values[0] or '').startswith('диспетчер') and all(v is None for v in values[1:]):
             continue
-        anchors = [box for box in row.cells[1:] if box]
+        anchors = [box for box in row.cells[1:5] if box]
         if not anchors:
             raise InvalidDocument('missing_row_geometry')
         bottom = min(box[3] for box in anchors)
@@ -94,7 +104,7 @@ def extract_rows(table, columns):
                 if box and box[0] < center < box[2] and box[1] < midpoint < box[3]:
                     values[index] = other_values[index]
                     break
-        yield row, [raw_cell(v) if i >= 2 else tidy(v) for i, v in enumerate(values)], row.cells[0] is not None, merged_pair
+        yield row, [raw_cell(v) if i >= 2 else tidy(v) for i, v in enumerate(values[:5])], row.cells[0] is not None, merged_pair
 
 
 
@@ -149,6 +159,7 @@ def parse_pdf(content, *, adaptive_layout=False):
             footer_found = False
             clipped_tail_group = None
             reference_header = None
+            signature_column = False
             for page in pdf.pages:
                 apply_visible_layout(page)
                 if not page.chars:
@@ -167,7 +178,11 @@ def parse_pdf(content, *, adaptive_layout=False):
                 elif 'лист изменений' in header_text.casefold() and heading(header_text) != (document_date, week):
                     raise InvalidDocument('inconsistent_page_heading')
                 col_objects = table.columns
-                if len(col_objects) != 5:
+                if page.page_number == 1 and adaptive_layout and len(col_objects) == 6:
+                    matrix = table.extract()
+                    signature_column = bool(matrix and header_signature(matrix[0]) == (*COLUMN_NAMES, 'ауд', 'подпись')
+                                            and all(table.rows[0].cells))
+                if len(col_objects) != (6 if signature_column else 5):
                     raise InvalidDocument('wrong_number_of_columns')
                 centers = []
                 for index, col in enumerate(col_objects):
@@ -181,7 +196,7 @@ def parse_pdf(content, *, adaptive_layout=False):
                         raise InvalidDocument('missing_column_geometry')
                 if columns is not None and any(abs(a - b) > 4 for a, b in zip(columns, centers)):
                     if (not adaptive_layout or clipped_tail_group
-                            or not can_reanchor_columns(table, reference_header)):
+                            or signature_column or not can_reanchor_columns(table, reference_header)):
                         raise InvalidDocument('inconsistent_page_columns')
                 columns = centers
                 group_right = min(box[0] for box in col_objects[1].cells if box)
@@ -213,7 +228,7 @@ def parse_pdf(content, *, adaptive_layout=False):
                 pending_group = False
                 found_header = False
                 page_count = 0
-                for geometry, values, group_box, merged_pair in extract_rows(table, columns):
+                for geometry, values, group_box, merged_pair in extract_rows(table, columns, signature_column=signature_column):
                     group, pair, original, change, room = values
                     if is_header(values) and not page_count and not found_header:
                         found_header = True
