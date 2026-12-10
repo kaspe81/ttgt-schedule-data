@@ -45,7 +45,7 @@ jobs:
               ('ПМ-4-2',1,'Диагностика ТС машин','Кулешин С.С.'),
               ('Р-4-1',3,'Основы ТО и ремонта оборудования оперативно-технологической связи на транспорте','Дребизов Н.В.')]:
               gid=ref.catalog['group'][group]
-              tid=ref.catalog['teacher'][teacher]
+              tids=ref.ids('teacher',teacher)
               lessons=base[gid,'pair:'+str(pair)]
-              print('DEC11_REFERENCE',json.dumps(dict(group=group,pair=pair,baseCount=len(lessons),matching=[dict(title=names[l['subjectId']],wholeGroup=not l['subgroup'],teacherExact=l['teacherIds']==[tid]) for l in lessons if tid in l['teacherIds']]),ensure_ascii=False))
+              print('DEC11_REFERENCE',json.dumps(dict(group=group,pair=pair,baseCount=len(lessons),teacherCandidates=len(tids),slotTitles=[dict(title=names[l['subjectId']],wholeGroup=not l['subgroup']) for l in lessons],matching=[dict(title=names[l['subjectId']],wholeGroup=not l['subgroup'],teacherExact=len(tids)==1 and set(l['teacherIds'])==tids) for l in lessons if tids.intersection(l['teacherIds'])]),ensure_ascii=False))
           PY
