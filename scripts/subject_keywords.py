@@ -15,6 +15,15 @@ ACRONYMS = {**ACRONYM_WORDS, 'гп': (('грузовых', 'перевозок')
 # this particular longer wording only if the existing catalog identity and
 # independently confirmed group/teacher (or original slot) agree.
 CATALOG_VARIANTS = {
+    # Dec 11: confirmed against the original Friday slots and exact teachers.
+    # Restrict the ambiguous initialism and truncated title to these catalog
+    # identities. The matcher still compares every catalog competitor.
+    match_key('Диагностика технического состояния машин'): (
+        'Диагностика ТС машин',
+    ),
+    match_key('Основы технического обслуживания и ремонта оборудования оперативно- технологической связи на транспор'): (
+        'Основы технического обслуживания и ремонта оборудования оперативно-технологической связи на транспорте',
+    ),
     match_key('Управление деят-ю структурного подразделения при выпол. стр.- монтаж. работ, эксплуатации и реконстр'): (
         'Управление деятельностью структурного подразделения при выполнении строительно-монтажных работ, эксплуатации и реконструкции зданий и сооружений',
         'Управление деятельностью структурного подразделения при выполнении стр.-монтаж. работ, эксплуатации и реконструкции зданий и сооружений',
