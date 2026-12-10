@@ -20,7 +20,8 @@ ROWS = (
 
 def make_pdf(second_edges=BASE, second_header=HEADER,
              first_group=True, second_date='1 Декабря 2026 г. Вторник',
-             footer=True):
+             footer=True, signature=False, signature_header='Подпись', signature_value='',
+             second_signature=True):
     output = io.BytesIO()
     font = 'LayoutFixture'
     if font not in pdfmetrics.getRegisteredFontNames():
@@ -33,9 +34,16 @@ def make_pdf(second_edges=BASE, second_header=HEADER,
         pdf.drawCentredString(297, 805, 'Лист изменений в расписании 2 неделя')
         pdf.drawCentredString(297, 785, second_date if index else '1 Декабря 2026 г. Вторник')
         header = second_header if index else HEADER
+        extra_column = signature and (not index or second_signature)
+        if extra_column:
+            edges = (*edges[:-1], edges[-1]-30, edges[-1])
+            if header is not None:
+                header = (*header, signature_header)
         data = list(ROWS[index * 2:index * 2 + 2])
         if index and not first_group:
             data[0] = ('', *data[0][1:])
+        if extra_column:
+            data = [(*r, signature_value) for r in data]
         grid = [header, *data] if header is not None else data
         top, h = 750, 30
         pdf.setLineWidth(0.7)
@@ -103,6 +111,25 @@ class GeneratedLayoutTests(unittest.TestCase):
             with self.subTest(options=options):
                 with self.assertRaisesRegex(InvalidDocument, '^'+error+'$'):
                     parse_pdf(make_pdf(second_edges=edges, **options), adaptive_layout=True)
+
+    def test_explicit_blank_signature_column(self):
+        for header in (HEADER, None):
+            with self.subTest(header=header):
+                pdf = make_pdf(signature=True, second_header=header)
+                self.assert_rows(parse_pdf(pdf, adaptive_layout=True))
+                with self.assertRaisesRegex(InvalidDocument, 'wrong_number_of_columns'):
+                    parse_pdf(pdf)
+
+    def test_signature_column_rejects_unknown_content_or_inconsistent_grid(self):
+        for options in (
+            {'signature_header': 'Примечание'},
+            {'signature_value': 'Физика'},
+            {'second_signature': False},
+            {'second_edges': tuple(x+12 for x in BASE)},
+        ):
+            with self.subTest(options=options):
+                with self.assertRaises(InvalidDocument):
+                    parse_pdf(make_pdf(signature=True, **options), adaptive_layout=True)
 
 
 if __name__ == '__main__':

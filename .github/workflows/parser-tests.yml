@@ -31,3 +31,25 @@ jobs:
 
       - name: Test independent watchdog logic
         run: node --test watchdog/test_watchdog.cjs
+
+      - name: Verify the exact Dec 11 source PDF (one read, no publication)
+        if: github.head_ref == 'fix/signature-column'
+        shell: bash
+        run: |
+          python - <<'PY'
+          from hashlib import sha256
+          import json
+          from scripts.download import fetch
+          from scripts.pdf_table import parse_pdf
+          pdf = fetch().content
+          expected = '23b815ebc775018babfeef8d50b05b67f156cd09e2459660797008e097eb5ec1'
+          if sha256(pdf).hexdigest() != expected:
+              print('DEC11_SOURCE_CHANGED: exact fixture unavailable')
+          else:
+              d = parse_pdf(pdf, adaptive_layout=True)
+              rows = [[r['page'],r['group'],r['pair']] for r in d.rows]
+              assert str(d.date) == '2026-12-11' and d.week == 1
+              assert len(rows) == 45
+              assert sha256(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()).hexdigest() == 'cf20caaa84ea67f65a80b94747163b4061e5f210db2c2d1b82769ec280293957'
+              print('DEC11_EXACT_PDF_OK', len(rows))
+          PY
