@@ -36,7 +36,7 @@ def make_pdf(second_edges=BASE, second_header=HEADER,
         header = second_header if index else HEADER
         extra_column = signature and (not index or second_signature)
         if extra_column:
-            edges = (*edges[:-1], edges[-1]-30, edges[-1])
+            edges = (*edges[:-2], edges[-2]-25, edges[-1]-50, edges[-1])
             if header is not None:
                 header = (*header, signature_header)
         data = list(ROWS[index * 2:index * 2 + 2])
