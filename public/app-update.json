@@ -16,19 +16,20 @@
   ],
   "fallbackDownloadUrl": "https://drive.google.com/uc?export=download&id=1LsN1HRn-btBiFPTBZNLJRC0HnGTaS_2k",
   "otherChannel": {
-    "version": "1.3.0-rc.8",
-    "build": 18,
+    "version": "1.4.0-rc.1",
+    "build": 24,
     "packageName": "ru.ttgt.schedule",
     "channel": "rc",
-    "publishedAt": "2026-12-06T11:49:28Z",
-    "downloadUrl": "https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.3.0-rc.8/TTGT-Schedule-v1.3.0-rc.8.apk",
-    "sizeBytes": 57017923,
-    "sha256": "82b9fcd159c85177da6397913f8dcd266336be0aab77c0c30c7dc01b97eca6bc",
+    "publishedAt": "2026-12-13T13:09:47Z",
+    "downloadUrl": "https://github.com/kaspe81/ttgt-schedule-releases/releases/download/v1.4.0-rc.1/TTGT-Schedule-v1.4.0-rc.1.apk",
+    "sizeBytes": 57820404,
+    "sha256": "6a8ffc0ee3dfbcd89e8714d49747e693eba9587931f5a627fbf964f408368c53",
     "minSdk": 24,
     "changelog": [
-      "Локальная диагностика отдельно измеряет время от подтверждения ручной отправки до первой сетевой попытки.",
-      "Повторно проверены автономный запуск, сохранение расписания и проверка обновлений."
+      "Добавлены четыре виджета Android для ближайшей пары и просмотра расписания.",
+      "У каждого виджета свой выбор группы или преподавателя, палитры и прозрачности.",
+      "Виджеты показывают сохранённое расписание, подтверждённые замены и учебные периоды без интернета."
     ],
-    "fallbackDownloadUrl": "https://drive.google.com/uc?export=download&id=1YaF-hVyJw94Fb16b_HISaXXGCCb-HR81"
+    "fallbackDownloadUrl": "https://drive.google.com/uc?export=download&id=12Alr8qFXjIE3i1BFdrD59ZSLnx6Z8zly"
   }
 }
